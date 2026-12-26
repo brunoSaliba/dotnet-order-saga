@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/deploy/">
+    <Project Path="deploy/Setup/Setup.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Contracts/Contracts.csproj" />
+    <Project Path="src/FakeGateway/FakeGateway.csproj" />
+    <Project Path="src/Inventory/Inventory.csproj" />
+    <Project Path="src/Orders/Orders.csproj" />
+    <Project Path="src/Payments/Payments.csproj" />
+    <Project Path="src/ServiceDefaults/ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IntegrationTests/IntegrationTests.csproj" />
+  </Folder>
+</Solution>

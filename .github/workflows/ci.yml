@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Uma vulnerabilidade nova aparece mesmo sem mudança no código.
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  # O Dependabot não atualiza estas duas imagens; a troca é manual.
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+
+jobs:
+  build-test:
+    name: Build e testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      # Restaura só o que está nos lock files. Pacote com vulnerabilidade conhecida falha aqui.
+      - run: dotnet restore OrderSaga.slnx
+      - run: dotnet build OrderSaga.slnx -c Release --no-restore
+      - run: dotnet test --solution OrderSaga.slnx -c Release --no-build
+      - name: Testes do protocolo
+        run: python3 -m unittest discover -s tools/tests
+
+  images:
+    name: Imagens e Compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Gera os segredos locais e constrói as imagens
+        run: |
+          dotnet run --project deploy/Setup
+          docker compose build
+
+      - name: Sobe o ambiente em modo de produção
+        run: |
+          docker compose up -d --no-build
+          curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/health/ready
+          # Um serviço que cai e reinicia não pode passar por saudável.
+          sleep 10
+          for service in orders inventory payments fake-gateway; do
+            state=$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$(docker compose ps -aq "$service")")
+            echo "$service: $state"
+            [ "$state" = "running 0" ]
+          done
+
+      - name: Logs em caso de falha
+        if: failure()
+        run: docker compose logs --no-color --tail 100
+
+      - name: Vulnerabilidades nas imagens
+        run: |
+          mkdir -p "$RUNNER_TEMP/images"
+          for service in orders inventory payments fake-gateway; do
+            docker save "order-saga/$service:local" -o "$RUNNER_TEMP/images/$service.tar"
+            docker run --rm -v "$RUNNER_TEMP/images:/scan:ro" -v trivy-cache:/root/.cache "$TRIVY_IMAGE" image \
+              --input "/scan/$service.tar" \
+              --db-repository mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db \
+              --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+          done
+
+  secrets:
+    name: Segredos no histórico
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # As exceções vêm da branch main: um PR não consegue calar a própria verificação.
+      - name: gitleaks
+        run: |
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          git show origin/main:.gitleaks.toml > "$RUNNER_TEMP/gitleaks/config.toml" 2>/dev/null \
+            || cp .gitleaks.toml "$RUNNER_TEMP/gitleaks/config.toml"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -v "$RUNNER_TEMP/gitleaks:/config:ro" "$GITLEAKS_IMAGE" \
+            git /repo --config /config/config.toml --redact --exit-code 1 --no-banner
+
+  # O CodeQL não é gratuito em repositório privado. Estes dois passam a rodar quando ele ficar público.
+  codeql:
+    name: CodeQL
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: csharp
+          build-mode: manual
+          queries: security-extended
+      - run: dotnet build OrderSaga.slnx -c Release
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+
+  dependency-review:
+    name: Dependências do PR
+    if: ${{ github.event_name == 'pull_request' && !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low

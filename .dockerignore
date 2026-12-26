@@ -1,0 +1,10 @@
+# Lista de permissão: só entra no build o que o Dockerfile copia.
+*
+!global.json
+!NuGet.config
+!Directory.Build.props
+!Directory.Packages.props
+!src
+**/bin
+**/obj
+**/Internal/Generated

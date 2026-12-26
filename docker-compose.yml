@@ -1,0 +1,264 @@
+# Ambiente local. Antes da primeira vez, gere os segredos: dotnet run --project deploy/Setup
+# Só a API de pedidos e o Grafana têm porta no host, sempre em 127.0.0.1.
+name: order-saga
+
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 384m
+
+# Cria tabelas, filas e exchanges e termina. É o único que recebe credenciais de criação.
+x-prepare: &prepare
+  command: [prepare]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  postgres:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+      - orders_owner_password
+      - orders_app_password
+      - inventory_owner_password
+      - inventory_app_password
+      - payments_owner_password
+      - payments_app_password
+      - gateway_owner_password
+      - gateway_app_password
+    volumes:
+      - ./deploy/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - postgres-data:/var/lib/postgresql
+    # Por TCP: durante a criação do banco, o servidor só atende pelo socket.
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [backend, gateway-data]
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine@sha256:6d46b6db6905068152b2930d3301ec7a8ab5ed4b287e2c8f57f23c86a338cd5a
+    restart: unless-stopped
+    # Nome fixo: o RabbitMQ guarda os dados numa pasta com o nome da máquina.
+    hostname: rabbitmq
+    secrets: [rabbitmq_definitions.json]
+    volumes:
+      - ./deploy/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-order-saga.conf:ro
+      - rabbitmq-data:/var/lib/rabbitmq
+    # A porta só abre depois de as definições carregarem. As ferramentas rabbitmq-* rodariam como root
+    # e, na primeira subida, poderiam criar o cookie do Erlang antes do servidor, que então não inicia.
+    healthcheck:
+      test: [CMD, nc, -z, 127.0.0.1, "5672"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+
+  grafana:
+    image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
+    restart: unless-stopped
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    networks: [backend, gateway-data]
+
+  prepare-orders:
+    <<: *prepare
+    image: order-saga/orders:local
+    build:
+      context: .
+      target: orders
+    environment:
+      Database__Host: postgres
+      Database__Name: orders
+      Database__Username: orders_owner
+      Messaging__Host: rabbitmq
+      Messaging__Username: provisioner
+    secrets:
+      - source: orders_owner_password
+        target: Database__Password
+      - source: rabbitmq_provisioner_password
+        target: Messaging__Password
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    networks: [backend]
+
+  orders:
+    <<: *service
+    image: order-saga/orders:local
+    build:
+      context: .
+      target: orders
+    environment:
+      Database__Host: postgres
+      Database__Name: orders
+      Database__Username: orders_app
+      Messaging__Host: rabbitmq
+      Messaging__Username: orders
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
+    secrets:
+      - source: orders_app_password
+        target: Database__Password
+      - source: rabbitmq_orders_password
+        target: Messaging__Password
+    depends_on:
+      prepare-orders: { condition: service_completed_successfully }
+    ports: ["127.0.0.1:${ORDERS_PORT:-8080}:8080"]
+    networks: [backend]
+
+  prepare-inventory:
+    <<: *prepare
+    image: order-saga/inventory:local
+    build:
+      context: .
+      target: inventory
+    environment:
+      Database__Host: postgres
+      Database__Name: inventory
+      Database__Username: inventory_owner
+      Messaging__Host: rabbitmq
+      Messaging__Username: provisioner
+    secrets:
+      - source: inventory_owner_password
+        target: Database__Password
+      - source: rabbitmq_provisioner_password
+        target: Messaging__Password
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    networks: [backend]
+
+  inventory:
+    <<: *service
+    image: order-saga/inventory:local
+    build:
+      context: .
+      target: inventory
+    environment:
+      Database__Host: postgres
+      Database__Name: inventory
+      Database__Username: inventory_app
+      Messaging__Host: rabbitmq
+      Messaging__Username: inventory
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
+    secrets:
+      - source: inventory_app_password
+        target: Database__Password
+      - source: rabbitmq_inventory_password
+        target: Messaging__Password
+    depends_on:
+      prepare-inventory: { condition: service_completed_successfully }
+    networks: [backend]
+
+  prepare-payments:
+    <<: *prepare
+    image: order-saga/payments:local
+    build:
+      context: .
+      target: payments
+    environment:
+      Database__Host: postgres
+      Database__Name: payments
+      Database__Username: payments_owner
+      Messaging__Host: rabbitmq
+      Messaging__Username: provisioner
+    secrets:
+      - source: payments_owner_password
+        target: Database__Password
+      - source: rabbitmq_provisioner_password
+        target: Messaging__Password
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    networks: [backend]
+
+  payments:
+    <<: *service
+    image: order-saga/payments:local
+    build:
+      context: .
+      target: payments
+    environment:
+      Database__Host: postgres
+      Database__Name: payments
+      Database__Username: payments_app
+      Messaging__Host: rabbitmq
+      Messaging__Username: payments
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
+    secrets:
+      - source: payments_app_password
+        target: Database__Password
+      - source: rabbitmq_payments_password
+        target: Messaging__Password
+    depends_on:
+      prepare-payments: { condition: service_completed_successfully }
+    networks: [backend, gateway]
+
+  prepare-fake-gateway:
+    <<: *prepare
+    image: order-saga/fake-gateway:local
+    build:
+      context: .
+      target: fake-gateway
+    environment:
+      Database__Host: postgres
+      Database__Name: gateway
+      Database__Username: gateway_owner
+    secrets:
+      - source: gateway_owner_password
+        target: Database__Password
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [gateway-data]
+
+  fake-gateway:
+    <<: *service
+    image: order-saga/fake-gateway:local
+    build:
+      context: .
+      target: fake-gateway
+    environment:
+      Database__Host: postgres
+      Database__Name: gateway
+      Database__Username: gateway_app
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
+    secrets:
+      - source: gateway_app_password
+        target: Database__Password
+    depends_on:
+      prepare-fake-gateway: { condition: service_completed_successfully }
+    networks: [gateway, gateway-data]
+
+networks:
+  backend:
+  # O gateway não tem login, então só o Payments divide uma rede com ele.
+  gateway:
+  gateway-data:
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
+
+secrets:
+  postgres_password: { file: ./deploy/.secrets/postgres_password }
+  orders_owner_password: { file: ./deploy/.secrets/orders_owner_password }
+  orders_app_password: { file: ./deploy/.secrets/orders_app_password }
+  inventory_owner_password: { file: ./deploy/.secrets/inventory_owner_password }
+  inventory_app_password: { file: ./deploy/.secrets/inventory_app_password }
+  payments_owner_password: { file: ./deploy/.secrets/payments_owner_password }
+  payments_app_password: { file: ./deploy/.secrets/payments_app_password }
+  gateway_owner_password: { file: ./deploy/.secrets/gateway_owner_password }
+  gateway_app_password: { file: ./deploy/.secrets/gateway_app_password }
+  rabbitmq_definitions.json: { file: ./deploy/.secrets/rabbitmq_definitions.json }
+  rabbitmq_orders_password: { file: ./deploy/.secrets/rabbitmq_orders_password }
+  rabbitmq_inventory_password: { file: ./deploy/.secrets/rabbitmq_inventory_password }
+  rabbitmq_payments_password: { file: ./deploy/.secrets/rabbitmq_payments_password }
+  rabbitmq_provisioner_password: { file: ./deploy/.secrets/rabbitmq_provisioner_password }

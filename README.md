@@ -1,88 +1,85 @@
-# AI Project Template
+# dotnet-order-saga
 
-A vendor-neutral repository template for disciplined AI-assisted software engineering.
+Pedidos de uma loja online fictícia, em três serviços .NET que conversam por RabbitMQ. O objetivo é que nenhum pedido aceito se perca e nenhum pedido seja cobrado duas vezes, mesmo quando um serviço ou o broker cai.
 
-The protocol makes AI agents follow a controlled path instead of jumping from a request directly to code:
+> **Em construção.** Hoje existe a base: serviços, infraestrutura, isolamento e CI. O fluxo de pedidos ainda não foi implementado. O andamento está em [Etapas](#etapas).
 
-`Plan (acceptance + architecture + threat model) -> Fresh review -> Plan Gate -> Implementation -> Affected tests -> Code/Security Review -> PR -> CI -> Human Merge`
+**Stack:** .NET 10, ASP.NET Core, EF Core, PostgreSQL, RabbitMQ, Wolverine, OpenTelemetry, Grafana, Testcontainers, Docker Compose e GitHub Actions.
 
-Security is not a final checklist. It is part of discovery, requirements, architecture, planning, implementation, verification, CI and review.
+## Arquitetura
 
-## Start a new project
-
-1. Create a repository from this template.
-2. Protect `main` using the GitHub setup in `docs/github-repository-setup.md`.
-3. Open the repository with your AI coding tool.
-4. Say:
-
-```text
-INIT PROJECT
-
-<describe the product, users, integrations, constraints and preferred stack>
+```mermaid
+flowchart LR
+  C[Cliente] -->|HTTP| O[Orders: API e saga]
+  O <-->|RabbitMQ| I[Inventory]
+  O <-->|RabbitMQ| P[Payments]
+  P -->|HTTP| G[Fake gateway]
+  O --- DO[(orders)]
+  I --- DI[(inventory)]
+  P --- DP[(payments)]
+  G --- DG[(gateway)]
 ```
 
-The agent must read `AGENTS.md` and `.ai/workflows/init-project.md`. Application code is prohibited until the required human gates are approved.
+| Serviço | Responsabilidade |
+|---|---|
+| Orders | Recebe o pedido, coordena as etapas e mostra o status |
+| Inventory | Reserva e devolve itens |
+| Payments | Cobra e estorna no gateway |
+| Fake gateway | Simula um meio de pagamento, com falhas configuráveis |
 
-## Adopt an existing project
+## Como rodar
 
-Say:
-
-```text
-INIT EXISTING PROJECT
-
-Analyze this repository and adopt the AI Engineering Protocol.
-```
-
-The agent must inventory the existing system, security boundaries, tests, CI/CD, dependencies and technical debt before changing product behavior.
-
-## Normal work
-
-You can describe work naturally. The orchestrator classifies it as `HOTFIX`, `BUGFIX`, `TASK`, `FEATURE` or `EPIC` and selects the matching workflow.
-
-Security-sensitive work cannot use the normal fast path. Any change involving authentication, authorization, tenancy, secrets, cryptography, sensitive data, file parsing/upload, external URL fetching, privileged operations, CI/CD, infrastructure, webhooks, payments, or other trust-boundary changes requires the security-sensitive workflow overlay.
-
-## Repository model
-
-- `AGENTS.md` — constitution for every AI agent.
-- `CLAUDE.md` — Claude entry point importing the shared constitution.
-- `.github/copilot-instructions.md` — Copilot entry point pointing to the same rules.
-- `.ai/` — methodology, roles, workflows, plugin/tool governance, policies and security guidance.
-- `.tasks/` — per-change execution state, handoffs, checkpoints and artifacts.
-- `.memory-bank/` — durable project knowledge that survives individual tasks and chat sessions.
-- `tools/aip.py` — dependency-free protocol helper for task state, human gate recording and CI validation.
-- `.github/workflows/ai-governance.yml` — machine check for task state, write scope and high-confidence secret patterns.
-
-## Protocol CLI
+Você precisa do Docker e do SDK do .NET 10.
 
 ```bash
-python tools/aip.py new-task --track FEATURE --title "Reserve stock"
-python tools/aip.py status --task FEAT-001
-python tools/aip.py approve --task FEAT-001 --gate definition --by "Bruno"
-python tools/aip.py approve --task FEAT-001 --gate plan --by "Bruno"
-python tools/aip.py allow-action --task FEAT-001 --plugin GitHub --action create_pr --effect EXTERNAL_WRITE --target repository --purpose "Open the approved PR"
-python tools/aip.py validate --task FEAT-001 --base origin/main
-python tools/aip.py checkpoint --task FEAT-001 --agent "Codex" --current-unit "Task 3" --next-action "Continue tests"
-python tools/aip.py handoff --task FEAT-001 --agent "Codex" --next-action "Continue implementation"
-python tools/aip.py resume --task FEAT-001
+dotnet run --project deploy/Setup   # gera as senhas locais, uma única vez
+docker compose up --build
 ```
 
-AI agents are forbidden from invoking `approve` on behalf of a human. The command exists to record a human decision, not to manufacture one.
+- API de pedidos: <http://localhost:8080/health/ready>
+- Grafana: <http://localhost:3000>
 
-## Security baseline
+Se uma porta estiver em uso, defina `ORDERS_PORT` ou `GRAFANA_PORT`. Para apagar tudo, inclusive os dados, use `docker compose down -v`.
 
-The template uses OWASP ASVS 5.0.0 as a verification reference for web application security, with project-specific requirements selected during initialization. It also requires threat modeling and explicit security invariants for sensitive changes. Automated tools are treated as evidence, not proof of security.
+## Testes
 
-## What the template intentionally does not choose
+```bash
+dotnet test --solution OrderSaga.slnx
+```
 
-The template does not force .NET, Node, Python, React, PostgreSQL, SQL Server, Docker, Kubernetes or any other application stack. During `INIT PROJECT`, architecture is selected and stack-specific CI, SAST, dependency scanning and test commands are generated after human approval.
+Os testes sobem PostgreSQL e RabbitMQ reais com Testcontainers, montados com os mesmos arquivos do Docker Compose.
 
-## Plugins and external tools
+## Decisões
 
-Plugins/skills are specialists inside the protocol, not competing orchestrators. Read-only capabilities may support any relevant phase. External writes, production changes and destructive actions must be declared in the approved plan; the allowlist freezes at Plan Gate. Production/destructive execution additionally requires the Production Gate.
+- [ADR 1: Wolverine para mensageria](docs/adr/0001-wolverine-para-mensageria.md)
+- [ADR 2: Saga orquestrada](docs/adr/0002-saga-orquestrada.md)
+- [ADR 3: Idempotência por chave de negócio](docs/adr/0003-idempotencia-por-chave-de-negocio.md)
 
-A plugin's claim is evidence, not authority. Record material evidence with `python tools/aip.py record-evidence ...` and independently verify it.
+O modelo de segurança está em [SECURITY.md](SECURITY.md).
 
-## Switching AI models
+## Etapas
 
-The project is deliberately model-independent. If one worker runs out of tokens, open the same repository/branch in another worker and use `RESUME`. Human gates, approved architecture, write scope and external-action permissions remain unchanged. The new worker reconstructs context from `state.json`, `session-handoff.md`, checkpoints, approved artifacts and live Git evidence rather than relying on the previous chat.
-# ai-project-template
+- [x] Base: serviços, isolamento, Compose e CI
+- [ ] Pedido e estoque: API, outbox e reserva
+- [ ] Pagamento e compensação
+- [ ] Falhas e observabilidade
+- [ ] Teste de caos com resultados medidos
+- [ ] Kubernetes local
+
+## Limitações conhecidas
+
+- A API não tem login e só atende na própria máquina.
+- Um serviço que inicia com o RabbitMQ fora do ar espera por ele antes de atender. Depois de iniciado, segue funcionando se o broker cair.
+- PostgreSQL e RabbitMQ têm uma única instância.
+
+## Uso de IA
+
+O código é escrito com agentes de IA dentro do [AI Project Template](https://github.com/brunoSaliba/ai-project-template): plano com critérios de aceite e threat model, aprovação humana antes do código, revisão independente e merge humano. Os planos e as revisões ficam em `.tasks/`.
+
+## Summary in English
+
+Order processing for a fictional online store: three .NET 10 services connected through RabbitMQ, designed so that no accepted order is lost and no order is charged twice when a service or the broker fails. The foundation is in place (services, per-service database and broker isolation, Docker Compose, CI). The order flow is still being built.
+
+## Licença
+
+[MIT](LICENSE)
