@@ -32,6 +32,7 @@ Hoje os testes cobrem os invariantes 4 e 6 e, do 5, a senha do banco em log de f
 - Um serviço comprometido ainda pode enviar mensagens válidas pela própria exchange.
 - Os serviços do `backend` alcançam o Grafana, que aceita acesso anônimo de administrador.
 - Os comandos `prepare` dos três serviços dividem um usuário do RabbitMQ com acesso a todas as filas. Eles terminam antes de os serviços iniciarem.
+- PostgreSQL, RabbitMQ e Grafana rodam com as capabilities padrão do Docker; os serviços próprios rodam sem nenhuma.
 - O CI procura vulnerabilidades nas imagens dos serviços, mas não nas de PostgreSQL, RabbitMQ e Grafana.
 - O RabbitMQ e o PostgreSQL recebem conexões sem TLS dentro da rede do Docker.
 

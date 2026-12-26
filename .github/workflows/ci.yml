@@ -94,17 +94,19 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # As exceções vêm da main, e as que ficam no próprio código são recusadas. Um PR que altere este
-      # workflow ainda poderia calar a verificação: isso depende da revisão humana.
+      # As exceções vêm da main (do próprio PR enquanto a main ainda não tem o arquivo), e as que ficam no
+      # código são recusadas. O --text impede que um .gitattributes esconda arquivos da varredura. Um PR que
+      # altere este workflow ainda poderia calar a verificação: isso depende da revisão humana.
       - name: gitleaks
         run: |
-          if [ -e .gitleaksignore ]; then echo '::error::.gitleaksignore não é aceito'; exit 1; fi
+          if [ -e .gitleaksignore ] || [ -L .gitleaksignore ]; then echo '::error::.gitleaksignore não é aceito'; exit 1; fi
           mkdir -p "$RUNNER_TEMP/gitleaks"
           git show origin/main:.gitleaks.toml > "$RUNNER_TEMP/gitleaks/config.toml" 2>/dev/null \
             || cp .gitleaks.toml "$RUNNER_TEMP/gitleaks/config.toml"
           docker run --rm --network none --user "$(id -u):$(id -g)" \
             -v "$GITHUB_WORKSPACE:/repo:ro" -v "$RUNNER_TEMP/gitleaks:/config:ro" "$GITLEAKS_IMAGE" \
-            git /repo --config /config/config.toml --redact --exit-code 1 --no-banner --ignore-gitleaks-allow
+            git /repo --config /config/config.toml --redact --exit-code 1 --no-banner --ignore-gitleaks-allow \
+            --log-opts='--text --full-history --all'
 
   # O CodeQL não é gratuito em repositório privado. Estes dois passam a rodar quando ele ficar público.
   codeql:
