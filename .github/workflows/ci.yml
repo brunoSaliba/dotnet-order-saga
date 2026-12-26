@@ -62,9 +62,9 @@ jobs:
         run: |
           docker compose up -d --no-build
           curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/health/ready
-          # Um serviço que cai e reinicia não pode passar por saudável.
-          sleep 10
+          # Os outros serviços não têm porta no host. O log diz que iniciaram; a contagem, que não reiniciaram.
           for service in orders inventory payments fake-gateway; do
+            timeout 60 sh -c "until docker compose logs $service | grep -q 'Application started'; do sleep 1; done"
             state=$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$(docker compose ps -aq "$service")")
             echo "$service: $state"
             [ "$state" = "running 0" ]
@@ -94,20 +94,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # As exceções vêm da branch main: um PR não consegue calar a própria verificação.
+      # As exceções vêm da main, e as que ficam no próprio código são recusadas. Um PR que altere este
+      # workflow ainda poderia calar a verificação: isso depende da revisão humana.
       - name: gitleaks
         run: |
+          if [ -e .gitleaksignore ]; then echo '::error::.gitleaksignore não é aceito'; exit 1; fi
           mkdir -p "$RUNNER_TEMP/gitleaks"
           git show origin/main:.gitleaks.toml > "$RUNNER_TEMP/gitleaks/config.toml" 2>/dev/null \
             || cp .gitleaks.toml "$RUNNER_TEMP/gitleaks/config.toml"
           docker run --rm --network none --user "$(id -u):$(id -g)" \
             -v "$GITHUB_WORKSPACE:/repo:ro" -v "$RUNNER_TEMP/gitleaks:/config:ro" "$GITLEAKS_IMAGE" \
-            git /repo --config /config/config.toml --redact --exit-code 1 --no-banner
+            git /repo --config /config/config.toml --redact --exit-code 1 --no-banner --ignore-gitleaks-allow
 
   # O CodeQL não é gratuito em repositório privado. Estes dois passam a rodar quando ele ficar público.
   codeql:
     name: CodeQL
-    if: ${{ !github.event.repository.private }}
+    if: ${{ github.event.repository.visibility == 'public' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -130,7 +132,7 @@ jobs:
 
   dependency-review:
     name: Dependências do PR
-    if: ${{ github.event_name == 'pull_request' && !github.event.repository.private }}
+    if: ${{ github.event_name == 'pull_request' && github.event.repository.visibility == 'public' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

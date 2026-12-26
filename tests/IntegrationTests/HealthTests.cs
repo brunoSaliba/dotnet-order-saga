@@ -29,6 +29,8 @@ public sealed class HealthTests(InfrastructureFixture infrastructure)
         Assert.Equal(HttpStatusCode.OK, (await process.Client.GetAsync("/health/ready", TestContext.Current.CancellationToken)).StatusCode);
     }
 
+    // Só o FakeGateway inicia sem banco: os outros dependem dele para iniciar o Wolverine.
+    // A verificação é a mesma nos quatro, em ServiceDefaults.
     [Fact]
     public async Task Service_without_its_database_is_live_but_not_ready()
     {

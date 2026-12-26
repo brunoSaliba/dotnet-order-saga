@@ -73,12 +73,14 @@ internal sealed class ServiceProcess : IAsyncDisposable
                     return process;
                 }
             }
-            catch (HttpRequestException)
+            catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
             {
-                // Ainda não abriu a porta.
+                // Ainda não abriu a porta ou não respondeu a tempo.
             }
         }
 
+        // Só depois do fim do processo a saída capturada está completa.
+        await process.StopAsync();
         var output = process.Output;
         await process.DisposeAsync();
         throw new InvalidOperationException($"{service} não iniciou:{Environment.NewLine}{output}");
@@ -86,14 +88,19 @@ internal sealed class ServiceProcess : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await StopAsync();
+        _process.Dispose();
+        Client.Dispose();
+    }
+
+    private async Task StopAsync()
+    {
         if (!_process.HasExited)
         {
             _process.Kill(entireProcessTree: true);
-            await _process.WaitForExitAsync();
         }
 
-        _process.Dispose();
-        Client.Dispose();
+        await _process.WaitForExitAsync();
     }
 
     private void Capture(object sender, DataReceivedEventArgs line)

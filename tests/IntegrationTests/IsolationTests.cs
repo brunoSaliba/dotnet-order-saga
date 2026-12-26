@@ -8,10 +8,14 @@ namespace OrderSaga.IntegrationTests;
 /// <summary>Invariante S4: um serviço só acessa o próprio banco e as próprias filas.</summary>
 public sealed class IsolationTests(InfrastructureFixture infrastructure)
 {
-    [Fact]
-    public async Task Service_user_cannot_connect_to_another_database()
+    [Theory]
+    [InlineData("payments")]
+    // Bancos que já vêm com o PostgreSQL.
+    [InlineData("postgres")]
+    [InlineData("template1")]
+    public async Task Service_user_cannot_connect_to_another_database(string database)
     {
-        var error = await Assert.ThrowsAsync<PostgresException>(() => infrastructure.ConnectToDatabaseAsync("payments", "inventory_app"));
+        var error = await Assert.ThrowsAsync<PostgresException>(() => infrastructure.ConnectToDatabaseAsync(database, "inventory_app"));
 
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
     }

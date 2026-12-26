@@ -9,7 +9,7 @@ Este projeto roda só na máquina local, com dados fictícios. Publicá-lo na in
 | Computador local | API de pedidos e Grafana | Portas publicadas só em `127.0.0.1` |
 | Serviço | PostgreSQL | Um banco e dois usuários por serviço: `_owner` cria tabelas, `_app` só lê e grava dados |
 | Serviço | RabbitMQ | Um usuário por serviço, que publica só na própria exchange e lê só a própria fila |
-| Payments | Fake gateway | Rede do Docker que só os dois dividem |
+| Payments | Fake gateway | Entre os serviços, só o Payments divide uma rede com o gateway. O PostgreSQL também, para guardar os dados dele |
 
 ## Invariantes
 
@@ -20,7 +20,7 @@ Este projeto roda só na máquina local, com dados fictícios. Publicá-lo na in
 5. Segredo não aparece no Git, em imagem ou em log.
 6. Só a API de pedidos e o Grafana são acessíveis, e apenas pela própria máquina.
 
-Hoje os testes cobrem os invariantes 4, 5 e 6. Os três primeiros dependem do fluxo de pedidos e entram com ele.
+Hoje os testes cobrem os invariantes 4 e 6 e, do 5, a senha do banco em log de falha. O gitleaks procura segredos no Git. Os três primeiros dependem do fluxo de pedidos e entram com ele.
 
 ## Segredos
 
@@ -30,6 +30,9 @@ Hoje os testes cobrem os invariantes 4, 5 e 6. Os três primeiros dependem do fl
 
 - Quem tem acesso à máquina local pode usar a API e o Grafana.
 - Um serviço comprometido ainda pode enviar mensagens válidas pela própria exchange.
+- Os serviços do `backend` alcançam o Grafana, que aceita acesso anônimo de administrador.
+- Os comandos `prepare` dos três serviços dividem um usuário do RabbitMQ com acesso a todas as filas. Eles terminam antes de os serviços iniciarem.
+- O CI procura vulnerabilidades nas imagens dos serviços, mas não nas de PostgreSQL, RabbitMQ e Grafana.
 - O RabbitMQ e o PostgreSQL recebem conexões sem TLS dentro da rede do Docker.
 
 ## Regras de desenvolvimento

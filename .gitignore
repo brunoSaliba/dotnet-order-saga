@@ -31,3 +31,6 @@ coverage/
 
 # Segredos locais gerados por deploy/Setup
 deploy/.secrets*/
+
+# Código gerado pelo Wolverine no build da imagem
+src/*/Internal/Generated/

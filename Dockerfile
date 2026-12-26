@@ -1,8 +1,8 @@
-# syntax=docker/dockerfile:1
-
 # Uma única etapa de build para os quatro serviços; cada imagem final leva só o seu.
 FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
 WORKDIR /source
+# A auditoria de pacotes é do CI. Aqui, um alerta novo impediria quem clonou de subir o projeto.
+ENV NuGetAudit=false
 
 COPY global.json NuGet.config Directory.Build.props Directory.Packages.props ./
 COPY src/Contracts/Contracts.csproj src/Contracts/packages.lock.json src/Contracts/

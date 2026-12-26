@@ -34,6 +34,8 @@ public static class DatabaseExtensions
             Username = database["Username"],
             Password = database["Password"],
             Timeout = 5,
+            // A imagem não tem Kerberos, e a tentativa de carregá-lo sujaria o log.
+            GssEncryptionMode = GssEncryptionMode.Disable,
             // Sem isto, erros do Npgsql poderiam expor a senha pela connection string.
             PersistSecurityInfo = false,
         }.ConnectionString;

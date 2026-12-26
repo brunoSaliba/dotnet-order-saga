@@ -22,6 +22,8 @@ services:
   postgres:
     image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets:
@@ -48,6 +50,8 @@ services:
   rabbitmq:
     image: rabbitmq:4-management-alpine@sha256:6d46b6db6905068152b2930d3301ec7a8ab5ed4b287e2c8f57f23c86a338cd5a
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
     # Nome fixo: o RabbitMQ guarda os dados numa pasta com o nome da máquina.
     hostname: rabbitmq
     secrets: [rabbitmq_definitions.json]
@@ -66,8 +70,11 @@ services:
   grafana:
     image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
     ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
-    networks: [backend, gateway-data]
+    # Fora das redes do gateway: o Grafana aceita acesso anônimo e consegue fazer requisições em nome de quem o usa.
+    networks: [backend]
 
   prepare-orders:
     <<: *prepare
@@ -229,7 +236,6 @@ services:
       Database__Host: postgres
       Database__Name: gateway
       Database__Username: gateway_app
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
     secrets:
       - source: gateway_app_password
         target: Database__Password
@@ -239,7 +245,7 @@ services:
 
 networks:
   backend:
-  # O gateway não tem login, então só o Payments divide uma rede com ele.
+  # O gateway não tem login. Só o Payments o alcança; a segunda rede existe para ele chegar ao banco.
   gateway:
   gateway-data:
 

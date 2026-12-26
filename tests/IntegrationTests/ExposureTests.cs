@@ -21,45 +21,44 @@ public sealed class ExposureTests(InfrastructureFixture infrastructure)
     }
 
     [Fact]
-    public void Compose_publishes_ports_only_on_loopback()
+    public void Compose_publishes_only_the_api_and_grafana_and_only_on_loopback()
     {
-        var ports = ComposeFile.Services
+        var published = ComposeFile.Services
             .Where(service => service.Value.TryGetProperty("ports", out _))
-            .SelectMany(service => service.Value.GetProperty("ports").EnumerateArray())
-            .ToList();
+            .SelectMany(service => service.Value.GetProperty("ports").EnumerateArray()
+                .Select(port => $"{service.Name}:{port.GetProperty("target")} em {port.GetProperty("host_ip")}"));
 
-        Assert.NotEmpty(ports);
-        Assert.All(ports, port => Assert.Equal("127.0.0.1", port.GetProperty("host_ip").GetString()));
+        Assert.Equal(["grafana:3000 em 127.0.0.1", "orders:8080 em 127.0.0.1"], published.Order());
+        Assert.DoesNotContain(ComposeFile.Services, service => service.Value.TryGetProperty("network_mode", out _));
+    }
+
+    [Fact]
+    public void Only_payments_and_the_database_share_a_network_with_the_gateway()
+    {
+        var gatewayNetworks = NetworksOf(Service("fake-gateway")).ToList();
+        var neighbours = ComposeFile.Services
+            .Where(service => NetworksOf(service.Value).Intersect(gatewayNetworks).Any())
+            .Select(service => service.Name);
+
+        Assert.Equal(["fake-gateway", "payments", "postgres", "prepare-fake-gateway"], neighbours.Order());
     }
 
     [Theory]
-    [InlineData("postgres")]
-    [InlineData("fake-gateway")]
-    [InlineData("inventory")]
-    [InlineData("payments")]
-    public void Compose_does_not_publish_internal_services(string service)
+    [InlineData("orders", "orders")]
+    [InlineData("inventory", "inventory")]
+    [InlineData("payments", "payments")]
+    [InlineData("fake-gateway", "gateway")]
+    public void Running_service_receives_only_its_own_restricted_credentials(string service, string database)
     {
-        Assert.False(Service(service).TryGetProperty("ports", out _));
-    }
+        string[] expected = service == "fake-gateway"
+            ? [$"{database}_app_password"]
+            : [$"{database}_app_password", $"rabbitmq_{service}_password"];
 
-    [Fact]
-    public void Compose_does_not_publish_the_amqp_port()
-    {
-        var published = Service("rabbitmq").TryGetProperty("ports", out var ports)
-            ? ports.EnumerateArray().Select(port => port.GetProperty("target").GetInt32())
-            : [];
+        var secrets = Service(service).GetProperty("secrets").EnumerateArray()
+            .Select(secret => secret.GetProperty("source").GetString()!);
 
-        Assert.DoesNotContain(5672, published);
-    }
-
-    [Fact]
-    public void Only_payments_can_reach_the_gateway()
-    {
-        var gatewayNetworks = NetworksOf(Service("fake-gateway")).ToList();
-        var reachable = new[] { "orders", "inventory", "payments" }
-            .Where(name => NetworksOf(Service(name)).Intersect(gatewayNetworks).Any());
-
-        Assert.Equal(["payments"], reachable);
+        Assert.Equal(expected, secrets.Order());
+        Assert.Equal($"{database}_app", Service(service).GetProperty("environment").GetProperty("Database__Username").GetString());
     }
 
     private static JsonElement Service(string name) => ComposeFile.Services.Single(service => service.Name == name).Value;
