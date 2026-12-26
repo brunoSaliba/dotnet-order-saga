@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../deploy/Setup/Setup.csproj" />
+    <ProjectReference Include="../../src/FakeGateway/FakeGateway.csproj" />
+    <ProjectReference Include="../../src/Inventory/Inventory.csproj" />
+    <ProjectReference Include="../../src/Orders/Orders.csproj" />
+    <ProjectReference Include="../../src/Payments/Payments.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="RabbitMQ.Client" />
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+</Project>
