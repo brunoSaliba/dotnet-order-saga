@@ -1,6 +1,6 @@
 # ADR 3: Idempotência por chave de negócio
 
-**Status:** aceito em 26/12/2026. Implementação nas próximas etapas.
+**Status:** aceito em 26/12/2026. Implementado no Inventory; Payments e gateway entram nas próximas etapas.
 
 ## Contexto
 

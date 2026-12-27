@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "checkpoint": "001-checkpoint",
+  "task_id": "FEAT-001",
+  "created_at": "2026-12-27T09:19:14+00:00",
+  "agent": "Claude",
+  "phase": "implementation",
+  "current_unit": "PR da etapa 1",
+  "next_action": "Revisão humana e merge; depois, plano da etapa 2",
+  "summary": "Pedido, outbox, saga até AwaitingPayment e reserva de estoque implementados e revisados",
+  "completed": [],
+  "in_progress": [],
+  "decisions": [],
+  "known_issues": [],
+  "verification": [
+    "47 testes passaram localmente; CI ainda não executado neste checkpoint"
+  ],
+  "workflow_snapshot": {
+    "gates": {
+      "definition": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      },
+      "plan": {
+        "status": "approved",
+        "approved_by": "Bruno Saliba",
+        "approved_at": "2026-12-26T21:46:30+00:00"
+      },
+      "security": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      },
+      "production": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      }
+    },
+    "status": {
+      "product": "not_required",
+      "specification": "not_required",
+      "architecture": "not_required",
+      "artifact_review": "not_required",
+      "threat_model": "completed",
+      "planning": "completed",
+      "implementation": "completed",
+      "testing": "completed",
+      "verification": "not_required",
+      "code_review": "completed",
+      "security_review": "completed",
+      "retrospective": "not_required",
+      "production_plan": "not_required",
+      "production_verification": "not_required"
+    },
+    "repo_write_scope": [
+      "src/",
+      "tests/",
+      "deploy/",
+      "docs/",
+      ".memory-bank/",
+      ".config/",
+      "README.md",
+      "SECURITY.md",
+      "CHANGELOG.md",
+      "Directory.Packages.props",
+      "OrderSaga.slnx",
+      "Dockerfile",
+      "docker-compose.yml",
+      ".github/workflows/ci.yml"
+    ],
+    "external_actions_allowed": [
+      {
+        "plugin": "GitHub",
+        "action": "create_or_update_pr",
+        "effect": "EXTERNAL_WRITE",
+        "target": "brunoSaliba/dotnet-order-saga",
+        "purpose": "Abrir e atualizar o PR da tarefa"
+      }
+    ],
+    "blocked": false,
+    "block_reason": null
+  },
+  "git": {
+    "git_available": true,
+    "branch": "feature/FEAT-001-order-and-stock",
+    "head": "fa89dbc5393e344c58a724889b19d6674d7d8714",
+    "working_tree": "clean",
+    "changed_files": [],
+    "untracked_files": [],
+    "working_tree_fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

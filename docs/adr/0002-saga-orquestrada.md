@@ -1,6 +1,6 @@
 # ADR 2: Saga orquestrada
 
-**Status:** aceito em 26/12/2026. Implementação nas próximas etapas.
+**Status:** aceito em 26/12/2026. A reserva de estoque está implementada; pagamento e compensação entram nas próximas etapas.
 
 ## Contexto
 
