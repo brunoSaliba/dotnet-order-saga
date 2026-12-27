@@ -20,7 +20,7 @@ Este projeto roda só na máquina local, com dados fictícios. Publicá-lo na in
 5. Segredo não aparece no Git, em imagem ou em log.
 6. Só a API de pedidos e o Grafana são acessíveis, e apenas pela própria máquina.
 
-Hoje os testes cobrem os invariantes 4 e 6 e, do 5, a senha do banco em log de falha. O gitleaks procura segredos no Git. Os três primeiros dependem do fluxo de pedidos e entram com ele.
+Os testes de integração cobrem os invariantes 1 a 4 e 6 e, do 5, a senha do banco e a chave de idempotência em log de falha. O gitleaks procura segredos no Git.
 
 ## Segredos
 
@@ -28,8 +28,12 @@ Hoje os testes cobrem os invariantes 4 e 6 e, do 5, a senha do banco em log de f
 
 ## Risco aceito
 
-- Quem tem acesso à máquina local pode usar a API e o Grafana.
-- Um serviço comprometido ainda pode enviar mensagens válidas pela própria exchange.
+- Quem tem acesso à máquina local pode usar a API e o Grafana, e consultar qualquer pedido cujo id conheça.
+- Sem login, a chave de idempotência vale para todos os clientes: quem repetir a chave e o conteúdo de outra pessoa recebe o pedido dela.
+- Não há limite de requisições.
+- Mensagens mortas guardam o conteúdo original no banco do serviço, por 30 dias.
+- Um serviço comprometido ainda pode enviar mensagens válidas pela própria exchange. O Payments, por exemplo, poderia forjar a resposta do estoque para um pedido cujo id conheça, porque a saga não confere quem enviou.
+- O usuário do Orders pode alterar a tabela de produtos, embora o serviço só a leia: a permissão é igual para todas as tabelas.
 - Os serviços do `backend` alcançam o Grafana, que aceita acesso anônimo de administrador.
 - Os comandos `prepare` dos três serviços dividem um usuário do RabbitMQ com acesso a todas as filas. Eles terminam antes de os serviços iniciarem.
 - PostgreSQL, RabbitMQ e Grafana rodam com as capabilities padrão do Docker; os serviços próprios rodam sem nenhuma.

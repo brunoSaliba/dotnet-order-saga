@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using OrderSaga.Contracts;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
+using Wolverine.Persistence;
 using Wolverine.Postgresql;
 using Wolverine.RabbitMQ;
 
@@ -18,7 +19,11 @@ public static class MessagingExtensions
     /// Liga o serviço ao RabbitMQ com outbox e inbox no PostgreSQL. Nada é criado em execução:
     /// filas, exchanges e tabelas vêm do comando <c>prepare</c>.
     /// </summary>
-    public static WebApplicationBuilder AddServiceMessaging<TContext>(this WebApplicationBuilder builder, ServiceTopology service)
+    /// <param name="builder">A aplicação do serviço.</param>
+    /// <param name="service">A exchange e a fila do serviço.</param>
+    /// <param name="routes">Para onde vai cada mensagem que o serviço envia, com <see cref="Send{TMessage}"/>.</param>
+    public static WebApplicationBuilder AddServiceMessaging<TContext>(
+        this WebApplicationBuilder builder, ServiceTopology service, Action<WolverineOptions>? routes = null)
         where TContext : DbContext
     {
         builder.AddServiceDatabase<TContext>();
@@ -32,11 +37,18 @@ public static class MessagingExtensions
             options.ApplicationAssembly = typeof(TContext).Assembly;
 
             options.PersistMessagesWithPostgresql(connectionString, EnvelopeSchema);
-            options.UseEntityFrameworkCoreTransactions();
+            // Eager abre a transação antes do handler. Sem isso, um SQL direto seria gravado mesmo se o resto falhasse.
+            options.UseEntityFrameworkCoreTransactions(TransactionMiddlewareMode.Eager);
             options.Policies.AutoApplyTransactions();
             options.Policies.UseDurableInboxOnAllListeners();
             options.Policies.UseDurableOutboxOnAllSendingEndpoints();
             options.AutoBuildMessageStorageOnStartup = AutoCreate.None;
+            // Se o serviço grava a mensagem mas não chega a enviá-la, ela é reenviada depois deste prazo (padrão: 1 hora).
+            // Pode sair repetida, o que os consumidores aceitam.
+            options.Durability.OutboxStaleTime = TimeSpan.FromMinutes(5);
+            options.Durability.DeadLetterQueueExpirationEnabled = true;
+            options.Durability.DeadLetterQueueExpiration = TimeSpan.FromDays(broker.GetValue("DeadLetterRetentionDays", 30));
+            options.AddFailurePolicies();
 
             var rabbit = options.UseRabbitMq(factory =>
                 {
@@ -44,6 +56,13 @@ public static class MessagingExtensions
                     factory.Port = broker.GetValue("Port", 5672);
                     factory.UserName = broker["Username"]!;
                     factory.Password = broker["Password"]!;
+                })
+                // O outbox apaga a mensagem depois do envio. Sem a confirmação do broker, que vem desligada por padrão,
+                // uma queda nesse instante perderia a mensagem.
+                .ConfigureChannelCreation(channel =>
+                {
+                    channel.PublisherConfirmationsEnabled = true;
+                    channel.PublisherConfirmationTrackingEnabled = true;
                 })
                 // Mensagens mortas ficam no banco do serviço, onde podem ser consultadas e reprocessadas.
                 .DisableDeadLetterQueueing()
@@ -63,8 +82,13 @@ public static class MessagingExtensions
             }
 
             options.ListenToRabbitQueue(service.Queue);
+            routes?.Invoke(options);
         });
 
         return builder;
     }
+
+    /// <summary>Envia um tipo de mensagem pela exchange de quem publica até a fila de quem consome.</summary>
+    public static void Send<TMessage>(this WolverineOptions options, ServiceTopology from, ServiceTopology to) =>
+        options.PublishMessage<TMessage>().ToRabbitRoutingKey(from.Exchange, to.Queue);
 }

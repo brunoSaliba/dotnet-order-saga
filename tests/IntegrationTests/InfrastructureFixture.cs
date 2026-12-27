@@ -37,6 +37,7 @@ public sealed class InfrastructureFixture : IAsyncLifetime
         LocalSecrets.Create(_secrets);
 
         _postgres = MountSecrets(new ContainerBuilder(ComposeFile.ImageOf("postgres")), name => !name.StartsWith("rabbitmq", StringComparison.Ordinal))
+            .WithCommand(ComposeFile.CommandOf("postgres"))
             .WithEnvironment("POSTGRES_PASSWORD_FILE", "/run/secrets/postgres_password")
             .WithBindMount(Repository.PathTo("deploy", "postgres", "init.sh"), "/docker-entrypoint-initdb.d/init.sh", AccessMode.ReadOnly)
             .WithPortBinding(PostgresPort, assignRandomHostPort: true)
@@ -61,6 +62,15 @@ public sealed class InfrastructureFixture : IAsyncLifetime
         Directory.Delete(_secrets, recursive: true);
     }
 
+    public async Task<string> DatabaseLogAsync()
+    {
+        var (output, error) = await _postgres.GetLogsAsync();
+        return output + error;
+    }
+
+    /// <summary>O broker deste ambiente, para o teste que precisa pará-lo e ligá-lo de novo.</summary>
+    public IContainer Broker => _rabbit;
+
     public string Secret(string name) => File.ReadAllText(Path.Combine(_secrets, name));
 
     /// <summary>A configuração que o serviço recebe em execução, com os usuários de menor permissão.</summary>
@@ -75,7 +85,8 @@ public sealed class InfrastructureFixture : IAsyncLifetime
     public IContainer CreateBroker() =>
         MountSecrets(new ContainerBuilder(ComposeFile.ImageOf("rabbitmq")), name => name == LocalSecrets.RabbitDefinitionsFile)
             .WithBindMount(Repository.PathTo("deploy", "rabbitmq", "rabbitmq.conf"), "/etc/rabbitmq/conf.d/20-order-saga.conf", AccessMode.ReadOnly)
-            .WithPortBinding(RabbitPort, assignRandomHostPort: true)
+            // Porta fixa: a aleatória mudaria ao religar o broker, e um serviço em execução não o acharia mais.
+            .WithPortBinding(ServiceProcess.FreePort(), RabbitPort)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted("nc", "-z", "127.0.0.1", $"{RabbitPort}"))
             .Build();
 

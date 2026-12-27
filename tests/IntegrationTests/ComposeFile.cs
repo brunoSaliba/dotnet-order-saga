@@ -13,6 +13,9 @@ internal static class ComposeFile
     public static string ImageOf(string service) =>
         Services.Single(property => property.Name == service).Value.GetProperty("image").GetString()!;
 
+    public static string[] CommandOf(string service) =>
+        [.. Services.Single(property => property.Name == service).Value.GetProperty("command").EnumerateArray().Select(part => part.GetString()!)];
+
     private static JsonElement Load()
     {
         var start = new ProcessStartInfo("docker", ["compose", "-f", Repository.PathTo("docker-compose.yml"), "config", "--format", "json"])

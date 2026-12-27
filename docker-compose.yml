@@ -24,6 +24,8 @@ services:
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
+    # O padrão escreveria no log o valor que violou uma restrição, como uma chave de idempotência repetida.
+    command: [postgres, -c, log_error_verbosity=terse]
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets:
