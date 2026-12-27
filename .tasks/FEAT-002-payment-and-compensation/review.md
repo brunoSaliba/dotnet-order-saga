@@ -10,7 +10,7 @@ Feita por um revisor que não escreveu o código. Nenhum achado Critical ou High
 
 | Severity | Finding | Evidence | Action |
 |---|---|---|---|
-| Medium | O teste da recusa passaria com a recusa quebrada, porque o prazo também cancela | `CompensationTests.cs` | Corrigido: confere que o pagamento ficou `Declined` |
+| Medium | O teste da recusa passaria com a recusa quebrada, porque o prazo também cancela | `CompensationTests.cs` | Corrigido: o teste usa o prazo normal, de 5 minutos, maior que a espera do teste. A primeira correção mantinha o prazo curto, que venceu antes da recusa no CI |
 | Medium | Nada provava que o prazo continua agendado depois de falhar | `OrderProcess.Configure` | Corrigido: `Deadline_that_keeps_failing_stays_scheduled_until_it_works`. O lembrete usa a mesma regra e não tem teste próprio |
 | Medium | O teste de respostas simultâneas podia encontrar no log um conflito de outro teste | `ConcurrentConfirmationTests.cs` | Corrigido: procura só no log escrito depois do envio |
 | Low | O timeout do gateway, de 5 segundos, não tinha teste | `PaymentTests.cs` | Corrigido |
@@ -26,7 +26,7 @@ Execução local em 27/12/2026, no Windows com Docker Desktop. A suíte completa
 
 - A1: `LongBrokerOutageTests` (broker fora por mais tempo que o prazo) e `BrokerOutageTests`.
 - A3: `StockReservationTests` e `PaymentTests.Repeated_commands_charge_and_refund_once`.
-- A5: `CompensationTests`: recusa, e prazo vencido com o Inventory ou o Payments parado.
+- A5: `DeclinedPaymentTests`: recusa; `CompensationTests`: prazo vencido com o Inventory ou o Payments parado.
 - A6: `PaymentsCrashTests`: processo morto depois de cobrar, com um só lançamento.
 - A7: `PaymentTests` (cancelamento antes e durante a cobrança) e `FakeGatewayTests`.
 - A14 (parte): `FakeGatewayTests` e `ConfigurationTests`.

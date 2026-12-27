@@ -14,7 +14,7 @@ public sealed class ShortDeadlineFixture : InfrastructureFixture
     {
         await base.InitializeAsync();
         var settings = RuntimeSettings("Orders");
-        settings["Orders:Deadline"] = "00:00:12";
+        settings["Orders:Deadline"] = "00:00:20";
         _orders = await ServiceProcess.StartAsync("Orders", settings);
     }
 
@@ -24,10 +24,9 @@ public sealed class ShortDeadlineFixture : InfrastructureFixture
         await base.DisposeAsync();
     }
 
-    /// <summary>Inicia o gateway e um Payments ligado a ele.</summary>
-    internal async Task<(ServiceProcess Gateway, ServiceProcess Payments)> StartPaymentsAsync(string mode = "Approve") =>
-        await StartPaymentsAsync(this, mode);
+    internal Task<(ServiceProcess Gateway, ServiceProcess Payments)> StartPaymentsAsync() => StartPaymentsAsync(this, "Approve");
 
+    /// <summary>Inicia o gateway e um Payments ligado a ele.</summary>
     internal static async Task<(ServiceProcess Gateway, ServiceProcess Payments)> StartPaymentsAsync(InfrastructureFixture infrastructure, string mode)
     {
         var gatewaySettings = infrastructure.RuntimeSettings("FakeGateway");
@@ -43,21 +42,6 @@ public sealed class ShortDeadlineFixture : InfrastructureFixture
 /// <summary>Critério A5: sem venda, o estoque volta e nenhum valor fica retido.</summary>
 public sealed class CompensationTests(ShortDeadlineFixture flow) : IClassFixture<ShortDeadlineFixture>
 {
-    [Fact]
-    public async Task Declined_payment_returns_the_stock()
-    {
-        await using var inventory = await ServiceProcess.StartAsync("Inventory", flow.RuntimeSettings("Inventory"));
-        var (gateway, payments) = await flow.StartPaymentsAsync("Decline");
-        await using var stopGateway = gateway;
-        await using var stopPayments = payments;
-
-        var order = await PlaceOrderAsync();
-        await AssertCancelledAsync(order, "Pending", "AwaitingPayment", "Cancelling", "Cancelled");
-
-        // Se fosse o prazo que cancelou, e não a recusa, o pagamento estaria Cancelled.
-        Assert.Equal("Declined", await flow.ScalarAsync<string>("payments", $"SELECT status FROM payments WHERE order_id = {order.Id}"));
-    }
-
     [Fact]
     public async Task Deadline_that_keeps_failing_stays_scheduled_until_it_works()
     {
@@ -93,7 +77,7 @@ public sealed class CompensationTests(ShortDeadlineFixture flow) : IClassFixture
         await using var stopPayments = payments;
 
         var order = await PlaceOrderAsync();
-        await flow.Orders.WaitForStatusAsync(order.Id, "Cancelling");
+        await flow.Orders.WaitForStatusAsync(order.Id, "Cancelling", TimeSpan.FromMinutes(1));
         // A reserva e a devolução estão na fila, e o Inventory encontra as duas ao voltar.
         await using var inventory = await ServiceProcess.StartAsync("Inventory", flow.RuntimeSettings("Inventory"));
 
@@ -106,7 +90,7 @@ public sealed class CompensationTests(ShortDeadlineFixture flow) : IClassFixture
         await using var inventory = await ServiceProcess.StartAsync("Inventory", flow.RuntimeSettings("Inventory"));
 
         var order = await PlaceOrderAsync();
-        await flow.Orders.WaitForStatusAsync(order.Id, "Cancelling");
+        await flow.Orders.WaitForStatusAsync(order.Id, "Cancelling", TimeSpan.FromMinutes(1));
         // A cobrança e o cancelamento estão na fila, e o Payments pode pegar os dois ao mesmo tempo.
         var (gateway, payments) = await flow.StartPaymentsAsync();
         await using var stopGateway = gateway;
@@ -132,6 +116,32 @@ public sealed class CompensationTests(ShortDeadlineFixture flow) : IClassFixture
         Assert.Equal(timeline, view.GetProperty("timeline").EnumerateArray().Select(entry => entry.GetProperty("status").GetString()));
         Assert.Equal(10, await flow.StockOfAsync(order.Sku));
         Assert.Equal(0m, await flow.HeldAmountAsync(order.Id));
+    }
+}
+
+/// <summary>Critério A5, com o prazo normal de 5 minutos: dentro do limite de espera do teste, só a recusa pode cancelar.</summary>
+public sealed class DeclinedPaymentTests
+{
+    [Fact]
+    public async Task Declined_payment_returns_the_stock()
+    {
+        await using var infrastructure = new InfrastructureFixture();
+        await infrastructure.InitializeAsync();
+        await using var orders = await ServiceProcess.StartAsync("Orders", infrastructure.RuntimeSettings("Orders"));
+        await using var inventory = await ServiceProcess.StartAsync("Inventory", infrastructure.RuntimeSettings("Inventory"));
+        var (gateway, payments) = await ShortDeadlineFixture.StartPaymentsAsync(infrastructure, "Decline");
+        await using var stopGateway = gateway;
+        await using var stopPayments = payments;
+        var sku = await infrastructure.CreateProductAsync(stock: 10);
+
+        var id = await (await orders.Client.PlaceOrderAsync("pedido-recusado", (sku, 3))).IdAsync();
+        var view = await orders.Client.WaitForStatusAsync(id, "Cancelled", TimeSpan.FromMinutes(1));
+
+        Assert.Equal(
+            ["Pending", "AwaitingPayment", "Cancelling", "Cancelled"],
+            view.GetProperty("timeline").EnumerateArray().Select(entry => entry.GetProperty("status").GetString()));
+        Assert.Equal(10, await infrastructure.StockOfAsync(sku));
+        Assert.Equal(0m, await infrastructure.HeldAmountAsync(id));
     }
 }
 
