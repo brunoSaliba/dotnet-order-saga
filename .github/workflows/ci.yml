@@ -70,18 +70,25 @@ jobs:
             [ "$state" = "running 0" ]
           done
 
-      - name: Cria um pedido e espera a reserva do estoque
+      - name: Confirma um pedido pago e cancela um recusado
         run: |
-          order=$(curl --fail --silent --show-error http://127.0.0.1:8080/orders \
-            -H 'Idempotency-Key: ci-1' -H 'Content-Type: application/json' \
-            -d '{"items":[{"sku":"CANETA-AZUL","quantity":2}]}' | jq -er .id)
-          for _ in $(seq 60); do
-            status=$(curl --fail --silent --show-error "http://127.0.0.1:8080/orders/$order" | jq -r .status)
-            [ "$status" = "AwaitingPayment" ] && break
-            sleep 1
-          done
-          echo "$order: $status"
-          [ "$status" = "AwaitingPayment" ]
+          expect_order() {
+            order=$(curl --fail --silent --show-error http://127.0.0.1:8080/orders \
+              -H "Idempotency-Key: $1" -H 'Content-Type: application/json' \
+              -d '{"items":[{"sku":"CANETA-AZUL","quantity":2}]}' | jq -er .id)
+            for _ in $(seq 60); do
+              status=$(curl --fail --silent --show-error "http://127.0.0.1:8080/orders/$order" | jq -r .status)
+              [ "$status" = "$2" ] && break
+              sleep 1
+            done
+            echo "$order: $status"
+            [ "$status" = "$2" ]
+          }
+          expect_order ci-1 Confirmed
+          # Sem esperar, a primeira cobrança falharia, e a nova tentativa só viria 5 segundos depois.
+          GATEWAY_MODE=Decline docker compose up -d --no-build fake-gateway
+          timeout 60 sh -c "until docker compose logs fake-gateway | grep -q 'Application started'; do sleep 1; done"
+          expect_order ci-2 Cancelled
 
       - name: Logs em caso de falha
         if: failure()

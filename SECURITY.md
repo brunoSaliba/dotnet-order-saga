@@ -8,8 +8,9 @@ Este projeto roda só na máquina local, com dados fictícios. Publicá-lo na in
 |---|---|---|
 | Computador local | API de pedidos e Grafana | Portas publicadas só em `127.0.0.1` |
 | Serviço | PostgreSQL | Um banco e dois usuários por serviço: `_owner` cria tabelas, `_app` só lê e grava dados |
-| Serviço | RabbitMQ | Um usuário por serviço, que publica só na própria exchange e lê só a própria fila |
-| Payments | Fake gateway | Entre os serviços, só o Payments divide uma rede com o gateway. O PostgreSQL também, para guardar os dados dele |
+| Serviço | RabbitMQ | Um usuário por serviço, que publica só na própria exchange e lê só as próprias filas. Cada fila recebe de um único serviço |
+| RabbitMQ | Serviço | Só são processados os tipos de mensagem de `Contracts`, com até 128 KB; os outros são guardados como mortos. Do cabeçalho, o serviço lê só o id, o tipo e o rastreamento: quem envia não agenda mensagem nem escolhe para onde vai a resposta. O Orders confere também se cada resposta veio pela fila do remetente certo |
+| Payments | Fake gateway | Entre os serviços, só o Payments divide uma rede com o gateway. O PostgreSQL também, para guardar os dados dele. O endereço vem só da configuração, e o Payments não segue redirecionamento |
 
 ## Invariantes
 
@@ -19,8 +20,12 @@ Este projeto roda só na máquina local, com dados fictícios. Publicá-lo na in
 4. Um serviço só acessa o próprio banco e as próprias filas.
 5. Segredo não aparece no Git, em imagem ou em log.
 6. Só a API de pedidos e o Grafana são acessíveis, e apenas pela própria máquina.
+7. Um pedido tem no máximo uma cobrança, com o valor calculado pelo Orders.
+8. Um pedido cancelado não retém valor.
+9. Um resultado desconhecido do gateway nunca confirma nem recusa um pagamento.
+10. Um serviço não responde no lugar de outro.
 
-Os testes de integração cobrem os invariantes 1 a 4 e 6 e, do 5, a senha do banco e a chave de idempotência em log de falha. O gitleaks procura segredos no Git.
+Os testes de integração cobrem os invariantes 1 a 4 e 6 a 10 e, do 5, a senha do banco e a chave de idempotência em log de falha. O gitleaks procura segredos no Git.
 
 ## Segredos
 
@@ -32,7 +37,10 @@ Os testes de integração cobrem os invariantes 1 a 4 e 6 e, do 5, a senha do ba
 - Sem login, a chave de idempotência vale para todos os clientes: quem repetir a chave e o conteúdo de outra pessoa recebe o pedido dela.
 - Não há limite de requisições.
 - Mensagens mortas guardam o conteúdo original no banco do serviço, por 30 dias.
-- Um serviço comprometido ainda pode enviar mensagens válidas pela própria exchange. O Payments, por exemplo, poderia forjar a resposta do estoque para um pedido cujo id conheça, porque a saga não confere quem enviou.
+- Um serviço comprometido ainda pode mentir no que é decisão dele: o Payments pode dizer que cobrou sem ter cobrado, que recusou tendo cobrado, ou que devolveu o valor sem ter devolvido, e o Orders pode mandar cobrar qualquer valor.
+- Um serviço comprometido pode encher as filas e as tabelas de mensagens de quem o escuta: não há limite de volume.
+- O gateway não autentica quem chama; a proteção é a rede. Um gateway real exigiria credencial.
+- Com o gateway fora do ar, os cancelamentos não confirmados acumulam mensagens mortas, até uma a cada 5 minutos por pedido.
 - O usuário do Orders pode alterar a tabela de produtos, embora o serviço só a leia: a permissão é igual para todas as tabelas.
 - Os serviços do `backend` alcançam o Grafana, que aceita acesso anônimo de administrador.
 - Os comandos `prepare` dos três serviços dividem um usuário do RabbitMQ com acesso a todas as filas. Eles terminam antes de os serviços iniciarem.

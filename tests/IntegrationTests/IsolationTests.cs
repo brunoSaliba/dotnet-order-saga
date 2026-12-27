@@ -38,12 +38,21 @@ public sealed class IsolationTests(InfrastructureFixture infrastructure)
     }
 
     [Theory]
-    [InlineData("payments.events", "orders.events")]
+    [InlineData("payments.events", "orders.payment-events")]
     // A exchange padrão entrega direto em qualquer fila pelo nome.
-    [InlineData("", "orders.events")]
+    [InlineData("", "orders.payment-events")]
     public async Task Service_user_cannot_publish_as_another_service(string exchange, string routingKey)
     {
         await AssertRefusedAsync(() => PublishAsync("inventory", exchange, routingKey));
+    }
+
+    [Fact]
+    public async Task Own_exchange_does_not_reach_the_queue_of_another_sender()
+    {
+        var error = await Assert.ThrowsAsync<PublishReturnException>(() =>
+            PublishAsync("inventory", Topology.Inventory.Exchange, Topology.PaymentEvents, mandatory: true));
+
+        Assert.Equal((ushort)Constants.NoRoute, error.ReplyCode);
     }
 
     [Fact]
@@ -52,7 +61,7 @@ public sealed class IsolationTests(InfrastructureFixture infrastructure)
         await using var connection = await infrastructure.ConnectToBrokerAsync("inventory");
         await using var channel = await connection.CreateChannelAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        await AssertRefusedAsync(() => channel.BasicGetAsync(Topology.Payments.Queue, autoAck: false, TestContext.Current.CancellationToken));
+        await AssertRefusedAsync(() => channel.BasicGetAsync(Topology.PaymentCommands, autoAck: false, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -64,7 +73,7 @@ public sealed class IsolationTests(InfrastructureFixture infrastructure)
         await AssertRefusedAsync(() => channel.QueueDeclareAsync("inventory.intruder", cancellationToken: TestContext.Current.CancellationToken));
     }
 
-    private async Task PublishAsync(string user, string exchange, string routingKey)
+    private async Task PublishAsync(string user, string exchange, string routingKey, bool mandatory = false)
     {
         await using var connection = await infrastructure.ConnectToBrokerAsync(user);
         // Com confirmação, a recusa do broker chega como exceção no próprio publish.
@@ -72,7 +81,7 @@ public sealed class IsolationTests(InfrastructureFixture infrastructure)
             new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true),
             TestContext.Current.CancellationToken);
 
-        await channel.BasicPublishAsync(exchange, routingKey, "{}"u8.ToArray(), TestContext.Current.CancellationToken);
+        await channel.BasicPublishAsync(exchange, routingKey, mandatory, "{}"u8.ToArray(), TestContext.Current.CancellationToken);
     }
 
     private static async Task AssertRefusedAsync(Func<Task> action)

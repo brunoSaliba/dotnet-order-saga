@@ -13,3 +13,9 @@ public sealed record StockReserved(Guid OrderId);
 
 /// <summary>Faltou saldo de pelo menos um item, e nada foi reservado.</summary>
 public sealed record StockRejected(Guid OrderId);
+
+/// <summary>Orders pede ao Inventory que desfaça a reserva. Vale também se ela ainda não chegou ou foi recusada.</summary>
+public sealed record ReleaseStock(Guid OrderId);
+
+/// <summary>Nada do pedido está reservado, nem voltará a ser.</summary>
+public sealed record StockReleased(Guid OrderId);

@@ -55,8 +55,8 @@ public static class LocalSecrets
                 service.Name,
                 NewPassword(),
                 Configure: "^$",
-                Write: Exactly(service.Exchange),
-                Read: Exactly(service.Queue)))
+                Write: AnyOf([service.Exchange]),
+                Read: AnyOf(service.Queues)))
             .Append(ProvisionerUser())
             .ToList();
         foreach (var user in users)
@@ -72,8 +72,7 @@ public static class LocalSecrets
 
     private static BrokerUser ProvisionerUser()
     {
-        var names = Topology.Services.SelectMany(service => new[] { service.Exchange, service.Queue });
-        var pattern = $"^({string.Join('|', names.Select(Escape))})$";
+        var pattern = AnyOf(Topology.Services.SelectMany(service => service.Queues.Append(service.Exchange)));
 
         return new BrokerUser(Provisioner, NewPassword(), pattern, pattern, pattern);
     }
@@ -112,9 +111,9 @@ public static class LocalSecrets
         return Convert.ToBase64String([.. salt, .. hash]);
     }
 
-    private static string Exactly(string name) => $"^{Escape(name)}$";
-
-    private static string Escape(string name) => name.Replace(".", @"\.", StringComparison.Ordinal);
+    /// <summary>Uma expressão regular que aceita só estes nomes, por inteiro.</summary>
+    private static string AnyOf(IEnumerable<string> names) =>
+        $"^({string.Join('|', names.Select(name => name.Replace(".", @"\.", StringComparison.Ordinal)))})$";
 
     private static string NewPassword() => RandomNumberGenerator.GetHexString(48, lowercase: true);
 

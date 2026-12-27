@@ -8,6 +8,7 @@ using Wolverine.EntityFrameworkCore;
 using Wolverine.Persistence;
 using Wolverine.Postgresql;
 using Wolverine.RabbitMQ;
+using Wolverine.RabbitMQ.Internal;
 
 namespace OrderSaga.ServiceDefaults;
 
@@ -20,10 +21,10 @@ public static class MessagingExtensions
     /// filas, exchanges e tabelas vêm do comando <c>prepare</c>.
     /// </summary>
     /// <param name="builder">A aplicação do serviço.</param>
-    /// <param name="service">A exchange e a fila do serviço.</param>
-    /// <param name="routes">Para onde vai cada mensagem que o serviço envia, com <see cref="Send{TMessage}"/>.</param>
+    /// <param name="service">A exchange e as filas do serviço.</param>
+    /// <param name="configure">O que é só deste serviço: o destino de cada mensagem, com <see cref="Send{TMessage}"/>, e regras próprias.</param>
     public static WebApplicationBuilder AddServiceMessaging<TContext>(
-        this WebApplicationBuilder builder, ServiceTopology service, Action<WolverineOptions>? routes = null)
+        this WebApplicationBuilder builder, ServiceTopology service, Action<WolverineOptions> configure)
         where TContext : DbContext
     {
         builder.AddServiceDatabase<TContext>();
@@ -48,7 +49,6 @@ public static class MessagingExtensions
             options.Durability.OutboxStaleTime = TimeSpan.FromMinutes(5);
             options.Durability.DeadLetterQueueExpirationEnabled = true;
             options.Durability.DeadLetterQueueExpiration = TimeSpan.FromDays(broker.GetValue("DeadLetterRetentionDays", 30));
-            options.AddFailurePolicies();
 
             var rabbit = options.UseRabbitMq(factory =>
                 {
@@ -81,14 +81,21 @@ public static class MessagingExtensions
                 });
             }
 
-            options.ListenToRabbitQueue(service.Queue);
-            routes?.Invoke(options);
+            foreach (var queue in service.Queues)
+            {
+                options.ListenToRabbitQueue(queue).UseInterop(
+                    (runtime, endpoint) => new ContractMessageMapper(new RabbitMqEnvelopeMapper(endpoint, runtime)));
+            }
+
+            // Vale a primeira regra que combina com o erro: as do serviço vêm antes das gerais.
+            configure(options);
+            options.AddFailurePolicies();
         });
 
         return builder;
     }
 
     /// <summary>Envia um tipo de mensagem pela exchange de quem publica até a fila de quem consome.</summary>
-    public static void Send<TMessage>(this WolverineOptions options, ServiceTopology from, ServiceTopology to) =>
-        options.PublishMessage<TMessage>().ToRabbitRoutingKey(from.Exchange, to.Queue);
+    public static void Send<TMessage>(this WolverineOptions options, ServiceTopology from, string to) =>
+        options.PublishMessage<TMessage>().ToRabbitRoutingKey(from.Exchange, to);
 }

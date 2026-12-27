@@ -1,6 +1,6 @@
 # ADR 3: Idempotência por chave de negócio
 
-**Status:** aceito em 26/12/2026. Implementado no Inventory; Payments e gateway entram nas próximas etapas.
+**Status:** aceito em 26/12/2026. Implementado no Inventory, no Payments e no gateway.
 
 ## Contexto
 
@@ -10,7 +10,7 @@ O RabbitMQ pode entregar a mesma mensagem mais de uma vez. O inbox do Wolverine 
 
 O inbox é a primeira barreira. A garantia é uma linha permanente por pedido no Inventory e no Payments. O gateway recebe o id do pedido como chave e devolve sempre o mesmo resultado para ela.
 
-O cancelamento de um pagamento anula a chave no gateway: estorna o que foi cobrado e recusa uma cobrança que chegue depois.
+Desfazer usa a mesma linha. Uma devolução que chega antes da reserva grava a linha como devolvida, e a reserva atrasada é recusada. O cancelamento de um pagamento anula a chave no gateway: estorna o que foi cobrado e recusa uma cobrança que chegue depois.
 
 ## Alternativas
 

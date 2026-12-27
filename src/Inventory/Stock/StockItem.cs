@@ -17,4 +17,6 @@ public sealed class StockItem(string sku, int available)
 
         Available -= quantity;
     }
+
+    public void Return(int quantity) => Available += quantity;
 }

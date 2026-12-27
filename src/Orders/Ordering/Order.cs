@@ -8,7 +8,13 @@ public enum OrderStatus
     /// <summary>Estoque reservado; esperando o pagamento.</summary>
     AwaitingPayment,
 
-    /// <summary>Encerrado sem venda.</summary>
+    /// <summary>Desfazendo a reserva e, se preciso, a cobrança; esperando as confirmações.</summary>
+    Cancelling,
+
+    /// <summary>Encerrado com a venda paga.</summary>
+    Confirmed,
+
+    /// <summary>Encerrado sem venda, com o estoque devolvido e nenhum valor retido.</summary>
     Cancelled,
 }
 

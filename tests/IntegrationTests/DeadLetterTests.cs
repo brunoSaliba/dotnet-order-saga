@@ -40,9 +40,17 @@ public sealed class DeadLetterTests(OrderFlowFixture flow)
     [InlineData("{\"orderId\":\"6f1d1d0e-3f0c-4f0e-9d43-0d5f3a1c7b52\"}")]
     public async Task Answer_about_an_unknown_order_is_kept_as_dead(string body)
     {
-        var id = await flow.SendAsync(Topology.Inventory, Topology.Orders, typeof(StockReserved).FullName, body);
+        var id = await flow.SendAsync(Topology.Inventory, Topology.StockEvents, typeof(StockReserved).FullName, body);
 
         await Eventually.TrueAsync(() => flow.IsDeadAsync("orders", id), () => "A resposta inválida não foi guardada como morta.");
+    }
+
+    [Fact]
+    public async Task Release_without_an_order_is_kept_as_dead()
+    {
+        var id = await flow.SendAsync(Topology.Orders, Topology.StockCommands, new ReleaseStock(Guid.Empty));
+
+        await Eventually.TrueAsync(() => flow.IsDeadAsync("inventory", id), () => "A devolução inválida não foi guardada como morta.");
     }
 
     [Fact]
@@ -63,7 +71,7 @@ public sealed class DeadLetterTests(OrderFlowFixture flow)
     }
 
     private Task<Guid> SendAsync(string? messageType, string body) =>
-        flow.SendAsync(Topology.Orders, Topology.Inventory, messageType, body);
+        flow.SendAsync(Topology.Orders, Topology.StockCommands, messageType, body);
 
     // Um defeito que só atinge este pedido: o gatilho continua na tabela durante os outros testes.
     private Task FailReservationOfAsync(Guid orderId) => flow.ExecuteAsync(

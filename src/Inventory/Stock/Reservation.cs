@@ -6,6 +6,9 @@ public enum ReservationStatus
 {
     Reserved,
     Rejected,
+
+    /// <summary>Devolvida, ou cancelada antes de chegar. O pedido não pode mais reservar.</summary>
+    Released,
 }
 
 /// <summary>
@@ -24,7 +27,10 @@ public sealed class Reservation
 
     public ReservationStatus Status { get; private set; }
 
-    /// <summary>Os itens baixados do estoque. Vazio quando a reserva foi recusada.</summary>
+    /// <summary>
+    /// Os itens baixados do estoque. Continuam aqui depois da devolução, como registro. Vazio quando a reserva
+    /// foi recusada ou nem chegou a acontecer.
+    /// </summary>
     public IReadOnlyList<ReservationItem> Items => _items;
 
     /// <summary>Baixa todos os itens, ou nenhum. O estoque recebido precisa estar travado.</summary>
@@ -46,11 +52,27 @@ public sealed class Reservation
         Status = ReservationStatus.Reserved;
     }
 
-    /// <summary>A mesma decisão gera sempre a mesma resposta.</summary>
+    /// <summary>Devolve os itens, uma única vez. O estoque recebido precisa estar travado.</summary>
+    public void Release(IReadOnlyDictionary<string, StockItem> stock)
+    {
+        if (Status != ReservationStatus.Reserved)
+        {
+            throw new InvalidOperationException($"Reserva {OrderId} em {Status} não tem itens a devolver.");
+        }
+
+        foreach (var item in _items)
+        {
+            stock[item.Sku].Return(item.Quantity);
+        }
+
+        Status = ReservationStatus.Released;
+    }
+
+    /// <summary>A resposta a um pedido de reserva. A mesma decisão gera sempre a mesma resposta.</summary>
     public object ToReply() => Status switch
     {
         ReservationStatus.Reserved => new StockReserved(OrderId),
-        ReservationStatus.Rejected => new StockRejected(OrderId),
+        ReservationStatus.Rejected or ReservationStatus.Released => new StockRejected(OrderId),
         _ => throw new InvalidOperationException($"Reserva {OrderId} com status desconhecido: {Status}."),
     };
 }

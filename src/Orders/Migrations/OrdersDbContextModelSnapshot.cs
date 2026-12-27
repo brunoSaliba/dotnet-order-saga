@@ -118,11 +118,23 @@ namespace OrderSaga.Orders.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("LastReminder")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_reminder");
+
+                    b.Property<bool>("PaymentCancellationPending")
+                        .HasColumnType("boolean")
+                        .HasColumnName("payment_cancellation_pending");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("status");
+
+                    b.Property<bool>("StockReleasePending")
+                        .HasColumnType("boolean")
+                        .HasColumnName("stock_release_pending");
 
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
