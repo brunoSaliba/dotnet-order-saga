@@ -1,0 +1,8 @@
+# Diz ao Grafana onde achar o painel. Mudanças feitas pela tela não são gravadas: o que vale é o arquivo.
+apiVersion: 1
+providers:
+  - name: order-saga
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/order-saga/dashboards

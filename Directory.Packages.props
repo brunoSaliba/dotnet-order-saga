@@ -11,6 +11,10 @@
     <PackageVersion Include="WolverineFx.RuntimeCompilation" Version="7.4.3" />
   </ItemGroup>
 
+  <ItemGroup Label="Resiliência">
+    <PackageVersion Include="Polly.Core" Version="8.6.5" />
+  </ItemGroup>
+
   <!-- Pacotes da Microsoft e Npgsql acompanham o .NET 10. As versões 11.x exigem net11.0. -->
   <ItemGroup Label="Dados e saúde">
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />

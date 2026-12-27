@@ -90,6 +90,13 @@ jobs:
           timeout 60 sh -c "until docker compose logs fake-gateway | grep -q 'Application started'; do sleep 1; done"
           expect_order ci-2 Cancelled
 
+      # Depois dos pedidos acima, porque a taxa de uma métrica só existe a partir da segunda leitura.
+      - name: Confere o trace, o painel e o reprocessamento
+        run: |
+          GATEWAY_MODE=Approve docker compose up -d --no-build fake-gateway
+          timeout 60 sh -c "until docker compose logs --since 30s fake-gateway | grep -q 'Application started'; do sleep 1; done"
+          python3 tests/compose/check_observability.py
+
       - name: Logs em caso de falha
         if: failure()
         run: docker compose logs --no-color --tail 100

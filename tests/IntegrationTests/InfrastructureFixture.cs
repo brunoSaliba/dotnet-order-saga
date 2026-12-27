@@ -136,7 +136,7 @@ public class InfrastructureFixture : IAsyncLifetime
     public async Task<Guid> CreatePendingOrderAsync()
     {
         var id = Guid.NewGuid();
-        await ExecuteAsync("orders", $"INSERT INTO orders (id, status, total, created_at) VALUES ({id}, 'Pending', 10, now())");
+        await ExecuteAsync("orders", $"INSERT INTO orders (id, status, total, created_at, status_changed_at) VALUES ({id}, 'Pending', 10, now(), now())");
         await ExecuteAsync("orders", $"INSERT INTO order_sagas (id, status, version) VALUES ({id}, 'Pending', 0)");
 
         return id;
@@ -175,6 +175,14 @@ public class InfrastructureFixture : IAsyncLifetime
     public Task<bool> IsDeadAsync(string database, Guid messageId) =>
         ScalarAsync<bool>(database, $"SELECT EXISTS (SELECT 1 FROM wolverine.wolverine_dead_letters WHERE id = {messageId})");
 
+    /// <summary>O procedimento do README: reprocessa as mensagens mortas pelo mesmo erro que esta.</summary>
+    public async Task ReplayAsync(string service, Guid deadMessage)
+    {
+        var error = await ScalarAsync<string>(
+            Databases[service], $"SELECT exception_type FROM wolverine.wolverine_dead_letters WHERE id = {deadMessage}");
+        await ServiceProcess.RunCommandAsync(service, RuntimeSettings(service), "storage", "replay", "-t", error);
+    }
+
     public async Task<T> ScalarAsync<T>(string database, FormattableString sql, string role = "app")
     {
         await using var connection = await ConnectToDatabaseAsync(database, $"{database}_{role}");
@@ -183,11 +191,13 @@ public class InfrastructureFixture : IAsyncLifetime
         return (T)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
-    public async Task ExecuteAsync(string database, FormattableString sql, string role = "app")
+    /// <returns>Quantas linhas mudaram.</returns>
+    public async Task<int> ExecuteAsync(string database, FormattableString sql, string role = "app")
     {
         await using var connection = await ConnectToDatabaseAsync(database, $"{database}_{role}");
         await using var command = CommandFor(connection, sql);
-        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+
+        return await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>Publica no lugar do Orders, com um id de mensagem novo a cada chamada.</summary>

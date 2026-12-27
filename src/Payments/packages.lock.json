@@ -19,6 +19,12 @@
           "Newtonsoft.Json": "13.0.4"
         }
       },
+      "Polly.Core": {
+        "type": "Direct",
+        "requested": "[8.6.5, )",
+        "resolved": "8.6.5",
+        "contentHash": "t+sUVrIwvo7UmsgHGgOG9F0GDZSRIm47u2ylH17Gvcv1q5hNEwgD5GoBlFyc0kh/pebmPyrAgvGsR/65ZBaXlg=="
+      },
       "Cronos": {
         "type": "Transitive",
         "resolved": "0.11.0",
@@ -337,11 +343,6 @@
         "dependencies": {
           "OpenTelemetry.Api": "1.22.0"
         }
-      },
-      "Polly.Core": {
-        "type": "Transitive",
-        "resolved": "8.6.5",
-        "contentHash": "t+sUVrIwvo7UmsgHGgOG9F0GDZSRIm47u2ylH17Gvcv1q5hNEwgD5GoBlFyc0kh/pebmPyrAgvGsR/65ZBaXlg=="
       },
       "Spectre.Console": {
         "type": "Transitive",

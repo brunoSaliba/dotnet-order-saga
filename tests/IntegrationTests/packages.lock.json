@@ -771,11 +771,6 @@
           "OpenTelemetry.Api": "1.22.0"
         }
       },
-      "Polly.Core": {
-        "type": "Transitive",
-        "resolved": "8.6.5",
-        "contentHash": "t+sUVrIwvo7UmsgHGgOG9F0GDZSRIm47u2ylH17Gvcv1q5hNEwgD5GoBlFyc0kh/pebmPyrAgvGsR/65ZBaXlg=="
-      },
       "SharpZipLib": {
         "type": "Transitive",
         "resolved": "1.4.2",
@@ -1014,7 +1009,8 @@
       "OrderSaga.Payments": {
         "type": "Project",
         "dependencies": {
-          "OrderSaga.ServiceDefaults": "[1.0.0, )"
+          "OrderSaga.ServiceDefaults": "[1.0.0, )",
+          "Polly.Core": "[8.6.5, )"
         }
       },
       "OrderSaga.ServiceDefaults": {
@@ -1121,6 +1117,12 @@
         "dependencies": {
           "OpenTelemetry.Api": "[1.22.0, 2.0.0)"
         }
+      },
+      "Polly.Core": {
+        "type": "CentralTransitive",
+        "requested": "[8.6.5, )",
+        "resolved": "8.6.5",
+        "contentHash": "t+sUVrIwvo7UmsgHGgOG9F0GDZSRIm47u2ylH17Gvcv1q5hNEwgD5GoBlFyc0kh/pebmPyrAgvGsR/65ZBaXlg=="
       },
       "WolverineFx": {
         "type": "CentralTransitive",

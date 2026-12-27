@@ -10,6 +10,11 @@ x-service: &service
   security_opt: ["no-new-privileges:true"]
   mem_limit: 384m
 
+x-telemetry: &telemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
+  # Em milissegundos. O padrão, de 1 minuto, atrasaria demais o painel.
+  OTEL_METRIC_EXPORT_INTERVAL: "15000"
+
 # Cria tabelas, filas e exchanges e termina. É o único que recebe credenciais de criação.
 x-prepare: &prepare
   command: [prepare]
@@ -75,6 +80,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 1536m
     ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    volumes:
+      - ./deploy/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/order-saga.yaml:ro
+      - ./deploy/grafana/order-saga.json:/etc/order-saga/dashboards/order-saga.json:ro
     # Fora das redes do gateway: o Grafana aceita acesso anônimo e consegue fazer requisições em nome de quem o usa.
     networks: [backend]
 
@@ -112,7 +120,7 @@ services:
       Database__Username: orders_app
       Messaging__Host: rabbitmq
       Messaging__Username: orders
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
+      <<: *telemetry
     secrets:
       - source: orders_app_password
         target: Database__Password
@@ -157,7 +165,7 @@ services:
       Database__Username: inventory_app
       Messaging__Host: rabbitmq
       Messaging__Username: inventory
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
+      <<: *telemetry
     secrets:
       - source: inventory_app_password
         target: Database__Password
@@ -202,7 +210,7 @@ services:
       Messaging__Host: rabbitmq
       Messaging__Username: payments
       Gateway__Url: http://fake-gateway:8080
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
+      <<: *telemetry
     secrets:
       - source: payments_app_password
         target: Database__Password
@@ -241,6 +249,10 @@ services:
       Database__Username: gateway_app
       # Decline recusa todo pagamento novo.
       Gateway__Mode: ${GATEWAY_MODE:-Approve}
+      # Espera antes de responder, em horas:minutos:segundos, até 1 minuto.
+      Gateway__Latency: ${GATEWAY_LATENCY:-00:00:00}
+      # Fração das chamadas, de 0 a 1, que cobra e mesmo assim responde com erro.
+      Gateway__ErrorRate: ${GATEWAY_ERROR_RATE:-0}
     secrets:
       - source: gateway_app_password
         target: Database__Password

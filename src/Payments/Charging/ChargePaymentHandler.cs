@@ -3,6 +3,8 @@ using OrderSaga.Contracts;
 using OrderSaga.ServiceDefaults;
 using Wolverine.Attributes;
 using Wolverine.EntityFrameworkCore;
+using Wolverine.ErrorHandling;
+using Wolverine.Runtime.Handlers;
 
 namespace OrderSaga.Payments.Charging;
 
@@ -13,6 +15,24 @@ namespace OrderSaga.Payments.Charging;
 /// </summary>
 public static partial class ChargePaymentHandler
 {
+    private static readonly TimeSpan[] RetryWaits = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(30)];
+
+    /// <summary>
+    /// A cobrança é tentada até ter um resultado ou até o cancelamento do pedido mudar a linha, o que a próxima
+    /// tentativa percebe. O último intervalo se repete.
+    /// </summary>
+    /// <remarks>
+    /// As falhas do banco entram na mesma regra porque o Wolverine conta as tentativas da mensagem, e não as de cada
+    /// erro: depois de alguns minutos sem gateway, a regra geral delas já estaria esgotada e mataria a cobrança.
+    /// </remarks>
+    public static void Configure(HandlerChain chain) =>
+        chain.OnException(
+                error => error is UnknownGatewayResultException || FailurePolicies.IsTemporaryDatabaseFailure(error)
+                    || FailurePolicies.IsConcurrencyConflict(error),
+                "Resultado desconhecido ou falha temporária do banco")
+            .ScheduleRetryIndefinitely(RetryWaits)
+            .WithBoundedJitter(0.25);
+
     // Sem a transação automática, que ficaria aberta durante a chamada HTTP.
     [NonTransactional]
     public static async Task Handle(

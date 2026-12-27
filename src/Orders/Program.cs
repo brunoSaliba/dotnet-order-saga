@@ -21,6 +21,7 @@ builder.AddServiceMessaging<OrdersDbContext>(Topology.Orders, options =>
     // O prazo e o lembrete passam por filas locais. Em memória, uma queda durante o processamento os perderia.
     options.Policies.UseDurableLocalQueues();
 });
+builder.Services.AddHostedService<OrderMetrics>();
 builder.AddOrderApi();
 
 var app = builder.Build();

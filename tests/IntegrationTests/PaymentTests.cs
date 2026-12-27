@@ -2,7 +2,7 @@ using OrderSaga.Contracts;
 
 namespace OrderSaga.IntegrationTests;
 
-/// <summary>Critérios A3 (cobrança e cancelamento) e A7, invariantes S3, S7, S8 e S9.</summary>
+/// <summary>Critérios A3 (cobrança e cancelamento), A7 e A16 (novas tentativas), invariantes S3, S7, S8 e S9.</summary>
 public sealed class PaymentTests(PaymentFlowFixture flow) : IClassFixture<PaymentFlowFixture>
 {
     [Fact]
@@ -108,59 +108,173 @@ public sealed class PaymentTests(PaymentFlowFixture flow) : IClassFixture<Paymen
     [Fact]
     public async Task Unknown_result_decides_nothing_until_the_gateway_answers()
     {
-        GatewayBehavior[] unknown =
-        [
-            _ => throw new IOException("Conexão derrubada."),
-            // Cobrou, mas a resposta se perdeu.
-            async forward =>
-            {
-                await forward();
-                throw new IOException("Conexão derrubada.");
-            },
-            // Mais que o limite de espera do Payments, de 5 segundos.
-            async forward =>
-            {
-                await Task.Delay(TimeSpan.FromSeconds(7));
-                return await forward();
-            },
-            _ => Task.FromResult(new GatewayAnswer(500, """{"result":"approved"}""")),
-            _ => Task.FromResult(new GatewayAnswer(200, """{"result":"talvez"}""")),
-            _ => Task.FromResult(new GatewayAnswer(200, "<html>")),
-            _ => Task.FromResult(new GatewayAnswer(200, "null")),
-            // Um resultado conhecido, mas da outra operação.
-            _ => Task.FromResult(new GatewayAnswer(200, """{"result":"voided"}""")),
-        ];
-
-        await Task.WhenAll(unknown.Select(async behavior =>
+        await Task.WhenAll(UnknownAnswers("approved", ofTheOtherOperation: "voided").Select(async unknown =>
         {
             var id = Guid.NewGuid();
-            await AssertUndecidedAsync(id, GatewayProxy.Charge, behavior, "Pending", () => flow.ChargeAsync(id, 10m));
+            await AssertUndecidedAsync(id, GatewayProxy.Charge, unknown, "Pending", () => flow.ChargeAsync(id, 10m));
             await flow.WaitForAnswersAsync<PaymentApproved>(id);
             Assert.Equal((10m, 1L), (await flow.HeldAmountAsync(id), await flow.LedgerEntriesAsync(id)));
-        }).Concat(unknown.SkipLast(1).Append(_ => Task.FromResult(new GatewayAnswer(200, """{"result":"approved"}"""))).Select(async behavior =>
+        }).Concat(UnknownAnswers("voided", ofTheOtherOperation: "approved").Select(async unknown =>
         {
             var id = Guid.NewGuid();
             await flow.ChargeAsync(id, 10m);
             await flow.WaitForAnswersAsync<PaymentApproved>(id);
-            await AssertUndecidedAsync(id, GatewayProxy.Void, behavior, "Cancelling", () => flow.CancelAsync(id));
+            await AssertUndecidedAsync(id, GatewayProxy.Void, unknown, "Cancelling", () => flow.CancelAsync(id));
             await flow.WaitForAnswersAsync<PaymentCancelled>(id);
             Assert.Equal((0m, 2L), (await flow.HeldAmountAsync(id), await flow.LedgerEntriesAsync(id)));
         })));
     }
 
+    [Fact]
+    public async Task Single_network_failure_is_retried_at_once()
+    {
+        var id = Guid.NewGuid();
+        flow.Gateway.When(GatewayProxy.Charge, id, async forward =>
+        {
+            flow.Gateway.Reset(GatewayProxy.Charge, id);
+            await forward();
+            throw new IOException("Conexão derrubada.");
+        });
+
+        var message = await flow.ChargeAsync(id, 10m);
+        await flow.WaitForAnswersAsync<PaymentApproved>(id);
+        await WaitUntilHandledAsync(id, 1);
+
+        Assert.Equal((10m, 1L), (await flow.HeldAmountAsync(id), await flow.LedgerEntriesAsync(id)));
+        Assert.Equal(2, flow.Gateway.CallsOf(GatewayProxy.Charge, id));
+        // Uma mensagem agendada voltaria com mais de uma tentativa.
+        Assert.True(await flow.ScalarAsync<int>(
+            "payments", $"SELECT attempts FROM wolverine.wolverine_incoming_envelopes WHERE id = {message}") <= 1);
+    }
+
+    // O Wolverine conta as tentativas da mensagem, e não as de cada erro. Pela regra geral, que tem 5, esta morreria.
+    [Fact]
+    public async Task Old_charge_survives_a_temporary_database_failure()
+    {
+        var id = Guid.NewGuid();
+        flow.Gateway.When(GatewayProxy.Charge, id, _ => throw new IOException("Conexão derrubada."));
+        var message = await flow.ChargeAsync(id, 10m);
+        await flow.WaitUntilScheduledAsync(message);
+        await flow.ExecuteAsync(
+            "payments",
+            System.Runtime.CompilerServices.FormattableStringFactory.Create($$"""
+                CREATE FUNCTION fail_result() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'falha provocada pelo teste' USING ERRCODE = 'too_many_connections'; END $$;
+                CREATE TRIGGER fail_result BEFORE UPDATE ON payments
+                  FOR EACH ROW WHEN (NEW.order_id = '{{id}}') EXECUTE FUNCTION fail_result();
+                """),
+            role: "owner");
+        flow.Gateway.Reset(GatewayProxy.Charge, id);
+
+        await flow.RetryNowAsync(message, attempts: 10);
+        await flow.WaitUntilScheduledAsync(message, attempts: 11);
+        Assert.Equal(("Pending", 10m), (await flow.StatusOfAsync(id), await flow.HeldAmountAsync(id)));
+
+        await flow.ExecuteAsync("payments", $"DROP TRIGGER fail_result ON payments", role: "owner");
+        await flow.RetryNowAsync(message, attempts: 11);
+        await flow.WaitForAnswersAsync<PaymentApproved>(id);
+        Assert.Equal((10m, 1L), (await flow.HeldAmountAsync(id), await flow.LedgerEntriesAsync(id)));
+    }
+
+    [Fact]
+    public async Task Replayed_charge_does_not_charge_again()
+    {
+        var id = Guid.NewGuid();
+        // Falha ao gravar o resultado, com o valor já cobrado.
+        await flow.ExecuteAsync(
+            "payments",
+            System.Runtime.CompilerServices.FormattableStringFactory.Create($$"""
+                CREATE FUNCTION kill_result() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'falha provocada pelo teste'; END $$;
+                CREATE TRIGGER kill_result BEFORE UPDATE ON payments
+                  FOR EACH ROW WHEN (NEW.order_id = '{{id}}') EXECUTE FUNCTION kill_result();
+                """),
+            role: "owner");
+        var message = await flow.ChargeAsync(id, 10m);
+        await WaitUntilDeadAsync(message);
+        Assert.Equal((10m, 0), (await flow.HeldAmountAsync(id), flow.AnswersOf(id)));
+        await flow.ExecuteAsync("payments", $"DROP TRIGGER kill_result ON payments", role: "owner");
+
+        await flow.ReplayAsync("Payments", message);
+
+        await flow.WaitForAnswersAsync<PaymentApproved>(id);
+        Assert.Equal((10m, 1L), (await flow.HeldAmountAsync(id), await flow.LedgerEntriesAsync(id)));
+    }
+
+    [Fact]
+    public async Task Cancellation_stops_a_charge_that_is_still_being_retried()
+    {
+        var id = Guid.NewGuid();
+        // Cobra, mas a resposta nunca chega.
+        flow.Gateway.When(GatewayProxy.Charge, id, async forward =>
+        {
+            await forward();
+            throw new IOException("Conexão derrubada.");
+        });
+        var charge = await flow.ChargeAsync(id, 10m);
+        await flow.WaitUntilScheduledAsync(charge);
+        await flow.HoldRetryAsync(charge);
+        var calls = flow.Gateway.CallsOf(GatewayProxy.Charge, id);
+
+        await flow.CancelAsync(id);
+        await flow.WaitForAnswersAsync<PaymentCancelled>(id);
+        await flow.RetryNowAsync(charge, attempts: 1);
+        await WaitUntilHandledAsync(id, 2);
+
+        Assert.Equal((0m, 2L), (await flow.HeldAmountAsync(id), await flow.LedgerEntriesAsync(id)));
+        Assert.Equal(1, flow.AnswersOf(id));
+        Assert.Equal(calls, flow.Gateway.CallsOf(GatewayProxy.Charge, id));
+    }
+
+    /// <summary>
+    /// Respostas que não dizem o que aconteceu, e quantas chamadas cada uma causa antes de a mensagem ser agendada:
+    /// 3 quando a falha é repetida na hora, 1 quando não é.
+    /// </summary>
+    /// <param name="result">O resultado que decidiria a operação, se a resposta fosse aceita.</param>
+    /// <param name="ofTheOtherOperation">Um resultado conhecido, mas que não vale para esta operação.</param>
+    private static (GatewayBehavior Behavior, int Calls)[] UnknownAnswers(string result, string ofTheOtherOperation)
+    {
+        var decided = $$"""{"result":"{{result}}"}""";
+        var tooLarge = $$"""{"result":"{{result}}","padding":"{{new string('x', 17 * 1024)}}"}""";
+
+        return
+        [
+            (_ => throw new IOException("Conexão derrubada."), 3),
+            // Fez o que foi pedido, mas a resposta se perdeu.
+            (async forward =>
+            {
+                await forward();
+                throw new IOException("Conexão derrubada.");
+            }, 3),
+            // Mais que o limite de espera do Payments, de 5 segundos.
+            (async forward =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(7));
+                return await forward();
+            }, 1),
+            (_ => Task.FromResult(new GatewayAnswer(500, decided)), 3),
+            (_ => Task.FromResult(new GatewayAnswer(200, tooLarge)), 3),
+            (_ => Task.FromResult(new GatewayAnswer(302, decided, Location: $"/redirected/{result}")), 1),
+            (_ => Task.FromResult(new GatewayAnswer(404, decided)), 1),
+            (_ => Task.FromResult(new GatewayAnswer(200, """{"result":"talvez"}""")), 1),
+            (_ => Task.FromResult(new GatewayAnswer(200, "<html>")), 1),
+            (_ => Task.FromResult(new GatewayAnswer(200, "null")), 1),
+            (_ => Task.FromResult(new GatewayAnswer(200, $$"""{"result":"{{ofTheOtherOperation}}"}""")), 1),
+        ];
+    }
+
     /// <summary>Envia o comando, confere que o status não decidiu nada e devolve o gateway ao normal.</summary>
     private async Task AssertUndecidedAsync(
-        Guid id, string operation, GatewayBehavior behavior, string status, Func<Task<Guid>> send)
+        Guid id, string operation, (GatewayBehavior Behavior, int Calls) unknown, string status, Func<Task<Guid>> send)
     {
         var answers = flow.AnswersOf(id);
-        flow.Gateway.When(operation, id, behavior);
+        flow.Gateway.When(operation, id, unknown.Behavior);
 
         var message = await send();
-        await Eventually.TrueAsync(
-            () => flow.ScalarAsync<bool>("payments", $"SELECT EXISTS (SELECT 1 FROM wolverine.wolverine_incoming_envelopes WHERE id = {message} AND status = 'Scheduled')"),
-            () => $"O comando {operation} do pedido {id} não foi agendado para nova tentativa.");
+        await flow.WaitUntilScheduledAsync(message);
+        var calls = flow.Gateway.CallsOf(operation, id);
         flow.Gateway.Reset(operation, id);
 
+        Assert.Equal(unknown.Calls, calls);
         Assert.Equal(status, await flow.StatusOfAsync(id));
         Assert.Equal(answers, flow.AnswersOf(id));
     }

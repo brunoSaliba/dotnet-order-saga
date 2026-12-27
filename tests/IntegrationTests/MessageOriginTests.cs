@@ -9,7 +9,7 @@ using Wolverine.Runtime.Serialization;
 
 namespace OrderSaga.IntegrationTests;
 
-/// <summary>Invariante S10: um serviço não responde no lugar de outro.</summary>
+/// <summary>Invariante S10: um serviço não responde no lugar de outro, nem com a mensagem reprocessada.</summary>
 [Collection(nameof(OrderFlowFixture))]
 public sealed class MessageOriginTests(OrderFlowFixture flow)
 {
@@ -80,27 +80,46 @@ public sealed class MessageOriginTests(OrderFlowFixture flow)
     {
         var sku = await flow.CreateProductAsync(stock: 10);
         var command = new ReserveStock(await flow.CreatePendingOrderAsync(), [new StockRequest(sku, 1)]);
-        // Uma falha temporária do banco, só na primeira vez: a mensagem é gravada como agendada e volta depois.
+        // Uma falha temporária do banco: a mensagem é gravada como agendada e volta depois.
         await flow.ExecuteAsync(
             "orders",
             System.Runtime.CompilerServices.FormattableStringFactory.Create($$"""
-                CREATE SEQUENCE origin_attempts;
-                CREATE FUNCTION origin_fail_once() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN
-                  IF nextval('origin_attempts') = 1 THEN
-                    RAISE EXCEPTION 'falha provocada pelo teste' USING ERRCODE = 'too_many_connections';
-                  END IF;
-                  RETURN NEW;
-                END $$;
-                CREATE TRIGGER origin_fail_once BEFORE UPDATE ON orders
-                  FOR EACH ROW WHEN (NEW.id = '{{command.OrderId}}') EXECUTE FUNCTION origin_fail_once();
+                CREATE FUNCTION origin_fail() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'falha provocada pelo teste' USING ERRCODE = 'too_many_connections'; END $$;
+                CREATE TRIGGER origin_fail BEFORE UPDATE ON orders
+                  FOR EACH ROW WHEN (NEW.id = '{{command.OrderId}}') EXECUTE FUNCTION origin_fail();
                 """),
             role: "owner");
 
         await flow.SendToInventoryAsync(command);
 
-        await flow.Orders.WaitForStatusAsync(command.OrderId, "AwaitingPayment");
-        Assert.Equal(2L, await flow.ScalarAsync<long>("orders", $"SELECT last_value FROM origin_attempts"));
+        // Pela regra geral, a mensagem morreria em pouco mais de um segundo, sem nunca ser agendada.
+        await Eventually.TrueAsync(
+            () => flow.ScalarAsync<bool>("orders", $"""
+                SELECT EXISTS (SELECT 1 FROM wolverine.wolverine_incoming_envelopes
+                WHERE message_type = {typeof(StockReserved).FullName!} AND status = 'Scheduled'
+                  AND position(convert_to({command.OrderId.ToString()}, 'UTF8') IN body) > 0)
+                """),
+            () => "A resposta não foi agendada para uma nova tentativa.");
+        await flow.ExecuteAsync("orders", $"DROP TRIGGER origin_fail ON orders", role: "owner");
+
+        await flow.Orders.WaitForStatusAsync(command.OrderId, "AwaitingPayment", TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public async Task Replayed_message_from_the_wrong_sender_dies_again()
+    {
+        var id = await PlaceOrderAwaitingPaymentAsync();
+        var forged = await flow.SendAsync(Topology.Inventory, Topology.StockEvents, new PaymentApproved(id));
+        await Eventually.TrueAsync(() => flow.IsDeadAsync("orders", forged), () => "A mensagem forjada não foi recusada.");
+
+        await flow.ReplayAsync("Orders", forged);
+
+        // Sem conferir o número de reprocessamentos, o teste passaria mesmo que nada tivesse sido reprocessado.
+        await Eventually.TrueAsync(
+            () => flow.ScalarAsync<bool>("orders", $"SELECT EXISTS (SELECT 1 FROM wolverine.wolverine_dead_letters WHERE id = {forged} AND replay_count = 1)"),
+            () => "A mensagem forjada não voltou para as mortas.");
+        Assert.Equal("AwaitingPayment", await StatusOfAsync(id));
     }
 
     private async Task<Guid> PlaceOrderAwaitingPaymentAsync()

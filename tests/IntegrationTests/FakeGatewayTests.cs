@@ -1,9 +1,10 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 
 namespace OrderSaga.IntegrationTests;
 
-/// <summary>Critério A14 (aprovação e recusa por configuração) e a parte do gateway nas invariantes S7 e S8.</summary>
+/// <summary>Critério A14 (aprovação, recusa, lentidão e erro por configuração) e a parte do gateway nas invariantes S7 e S8.</summary>
 public sealed class FakeGatewayTests(InfrastructureFixture infrastructure)
 {
     [Fact]
@@ -58,10 +59,31 @@ public sealed class FakeGatewayTests(InfrastructureFixture infrastructure)
         }
     }
 
-    private Task<ServiceProcess> StartAsync(string mode)
+    [Fact]
+    public async Task Simulated_failure_is_slow_and_answers_an_error_after_charging()
+    {
+        var key = Guid.NewGuid();
+        await using var gateway = await StartAsync("Approve", latency: "00:00:01", errorRate: "1");
+
+        var clock = Stopwatch.StartNew();
+        using var charge = await PostChargeAsync(gateway, key, 10m);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, charge.StatusCode);
+        Assert.True(clock.Elapsed >= TimeSpan.FromSeconds(1), $"O gateway respondeu em {clock.Elapsed}.");
+        Assert.Equal(10m, await infrastructure.HeldAmountAsync(key));
+
+        using var refund = await gateway.Client.PostAsync($"/charges/{key}/void", content: null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, refund.StatusCode);
+        Assert.Equal((0m, 2L), (await infrastructure.HeldAmountAsync(key), await infrastructure.LedgerEntriesAsync(key)));
+    }
+
+    private Task<ServiceProcess> StartAsync(string mode, string latency = "00:00:00", string errorRate = "0")
     {
         var settings = infrastructure.RuntimeSettings("FakeGateway");
         settings["Gateway:Mode"] = mode;
+        settings["Gateway:Latency"] = latency;
+        settings["Gateway:ErrorRate"] = errorRate;
 
         return ServiceProcess.StartAsync("FakeGateway", settings);
     }

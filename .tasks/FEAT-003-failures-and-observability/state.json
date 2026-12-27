@@ -1,0 +1,95 @@
+{
+  "schema_version": 4,
+  "id": "FEAT-003",
+  "title": "Failures and observability",
+  "track": "FEATURE",
+  "complexity": 3,
+  "phase": "implementation",
+  "blocked": false,
+  "block_reason": null,
+  "security": {
+    "risk": "medium",
+    "security_sensitive": true,
+    "threat_model_required": true,
+    "security_review_required": true
+  },
+  "effects": {
+    "repo_write": true,
+    "external_write": true,
+    "production_change": false,
+    "destructive": false,
+    "security_sensitive": true
+  },
+  "gates": {
+    "definition": {
+      "status": "not_required",
+      "approved_by": null,
+      "approved_at": null
+    },
+    "plan": {
+      "status": "approved",
+      "approved_by": "Bruno Saliba",
+      "approved_at": "2026-12-27T17:46:12+00:00"
+    },
+    "security": {
+      "status": "not_required",
+      "approved_by": null,
+      "approved_at": null
+    },
+    "production": {
+      "status": "not_required",
+      "approved_by": null,
+      "approved_at": null
+    }
+  },
+  "repo_write_scope": [
+    "src/",
+    "tests/",
+    "deploy/",
+    "docs/",
+    ".memory-bank/",
+    "README.md",
+    "SECURITY.md",
+    "docker-compose.yml",
+    "Directory.Packages.props",
+    ".github/workflows/ci.yml"
+  ],
+  "external_actions": {
+    "allowed": [
+      {
+        "plugin": "GitHub",
+        "action": "create_or_update_pr",
+        "effect": "EXTERNAL_WRITE",
+        "target": "brunoSaliba/dotnet-order-saga",
+        "purpose": "Abrir e atualizar o PR da tarefa"
+      }
+    ],
+    "evidence": []
+  },
+  "continuity": {
+    "last_agent": "Claude",
+    "current_unit": "PR da etapa 3",
+    "next_action": "Commit e PR quando o usuário pedir; revisão humana e merge",
+    "last_checkpoint": "001-checkpoint.json",
+    "last_checkpoint_at": "2026-12-27T20:03:55+00:00",
+    "last_handoff_at": null
+  },
+  "status": {
+    "product": "not_required",
+    "specification": "not_required",
+    "architecture": "not_required",
+    "artifact_review": "not_required",
+    "threat_model": "completed",
+    "planning": "completed",
+    "implementation": "completed",
+    "testing": "completed",
+    "verification": "not_required",
+    "code_review": "completed",
+    "security_review": "completed",
+    "retrospective": "not_required",
+    "production_plan": "not_required",
+    "production_verification": "not_required"
+  },
+  "created_at": "2026-12-27T16:59:31+00:00",
+  "updated_at": "2026-12-27T20:03:55+00:00"
+}

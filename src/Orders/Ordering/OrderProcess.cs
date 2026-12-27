@@ -269,6 +269,7 @@ public sealed partial class OrderProcess : Saga
     {
         MoveTo(status, order, now);
         MarkCompleted();
+        OrderMetrics.RecordEnd(status, now - order.CreatedAt);
     }
 
     private void MoveTo(OrderStatus status, Order order, DateTimeOffset now)
