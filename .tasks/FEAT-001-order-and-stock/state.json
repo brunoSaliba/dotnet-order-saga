@@ -4,7 +4,7 @@
   "title": "order-and-stock",
   "track": "FEATURE",
   "complexity": 3,
-  "phase": "planning",
+  "phase": "implementation",
   "blocked": false,
   "block_reason": null,
   "security": {
@@ -27,9 +27,9 @@
       "approved_at": null
     },
     "plan": {
-      "status": "pending",
-      "approved_by": null,
-      "approved_at": null
+      "status": "approved",
+      "approved_by": "Bruno Saliba",
+      "approved_at": "2026-12-26T21:46:30+00:00"
     },
     "security": {
       "status": "not_required",
@@ -85,15 +85,15 @@
     "artifact_review": "not_required",
     "threat_model": "completed",
     "planning": "completed",
-    "implementation": "blocked",
-    "testing": "pending",
+    "implementation": "completed",
+    "testing": "completed",
     "verification": "not_required",
-    "code_review": "pending",
-    "security_review": "pending",
+    "code_review": "completed",
+    "security_review": "completed",
     "retrospective": "not_required",
     "production_plan": "not_required",
     "production_verification": "not_required"
   },
   "created_at": "2026-12-26T21:12:29+00:00",
-  "updated_at": "2026-12-26T21:15:30+00:00"
+  "updated_at": "2026-12-26T22:14:39+00:00"
 }
