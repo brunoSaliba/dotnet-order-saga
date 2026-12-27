@@ -26,7 +26,26 @@ Esta seção substitui o A1 de `PROJ-001`. O plano geral pedia que o Orders acei
 
 Aprovar este plano aprova a opção 1. A limitação continua no README, e os testes de caos (A12 e A13) precisam contar com essa espera.
 
-**Fora do escopo.** Pagamento, prazo do pedido, devolução de estoque, reprocessamento de mensagens mortas, métricas e painel.
+### Falhas do gateway (complemento ao plano geral)
+
+O `PROJ-001` não dizia quais falhas o gateway simula. Esta seção acrescenta o critério A14, que não é entregue nesta tarefa:
+
+- A14: o Fake gateway simula, por configuração e sem mudar código, aprovação, recusa, lentidão e erro. Repetir uma chave já processada devolve o resultado gravado, qualquer que seja o modo ativo.
+
+| Etapa | O que entrega do A14 |
+|---|---|
+| 2. Pagamento e compensação | Aprovação, recusa e chave de idempotência |
+| 3. Falhas e observabilidade | Lentidão e erro, usados para testar timeout, retry com jitter e circuit breaker |
+
+O plano de cada etapa define os nomes das configurações e os testes.
+
+### Autoria da saga
+
+O início da saga entra nesta etapa, antes da pergunta que o `PROJ-001` prevê para a etapa 2. O autor do projeto decidiu em 26/12/2026: o agente escreve as transições desta etapa (`StockReserved` e `StockRejected`), e o autor revisa no PR.
+
+A pergunta continua valendo antes da etapa 2, para o restante da saga (prazo, compensação e estorno) e para o consumo idempotente do Payments.
+
+**Fora do escopo.** Pagamento, Fake gateway, prazo do pedido, devolução de estoque, reprocessamento de mensagens mortas, métricas e painel.
 
 ## Architecture
 
@@ -77,7 +96,7 @@ Ação externa: abrir e atualizar o PR desta tarefa.
 ## Ordered tasks and tests
 
 1. Contratos, modelos e migrations com os dados iniciais. Evidência: o comando `prepare` nos testes de integração.
-2. Saga como código puro. Testes unitários: um por linha da tabela de estados desta etapa um para evento fora de hora e um para resposta a saga já encerrada.
+2. Saga como código puro, conforme "Autoria da saga". Testes unitários: um por linha da tabela de estados desta etapa um para evento fora de hora e um para resposta a saga já encerrada.
 3. `POST /orders` e `GET /orders/{id}`. Testes: A2 (repetida e simultânea, com um só pedido, uma saga e uma mensagem), A8, S1, S2.
 4. Reserva no Inventory. Testes: A3 (em sequência e simultâneo), A4, A5 (parte).
 5. Tentativas e mensagens mortas. Testes: S3 e A9.
@@ -93,4 +112,4 @@ A integração usa PostgreSQL e RabbitMQ reais. Um teste por critério e um nega
 
 ## Artifact review
 
-Revisão independente em 26/12/2026: `CHANGES_REQUESTED`, com 2 achados altos, 5 médios e 4 baixos. Todos foram tratados neste plano pelo autor. As correções não passaram por uma segunda revisão independente.
+Revisão independente em 26/12/2026: `CHANGES_REQUESTED`, com 2 achados altos, 5 médios e 4 baixos. Todos foram tratados neste plano pelo autor. As correções não passaram por uma segunda revisão independente. As seções "Falhas do gateway" e "Autoria da saga" entraram depois dessa revisão, a pedido do autor do projeto.
