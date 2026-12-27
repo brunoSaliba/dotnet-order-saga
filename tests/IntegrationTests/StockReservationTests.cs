@@ -2,7 +2,7 @@ using OrderSaga.Contracts;
 
 namespace OrderSaga.IntegrationTests;
 
-/// <summary>Critérios A3 (reserva), A4 e A5 (sem saldo).</summary>
+/// <summary>Critérios A3 (reserva e devolução), A4 e A5 (sem saldo).</summary>
 [Collection(nameof(OrderFlowFixture))]
 public sealed class StockReservationTests(OrderFlowFixture flow)
 {
@@ -60,13 +60,40 @@ public sealed class StockReservationTests(OrderFlowFixture flow)
         Assert.Equal(0L, await flow.ScalarAsync<long>("orders", $"SELECT count(*) FROM order_sagas WHERE id = {id}"));
     }
 
-    // Conta só as já processadas: uma que falhasse iria para as mortas, e o total não fecharia.
+    [Fact]
+    public async Task Repeated_release_returns_the_stock_once()
+    {
+        const int copies = 8;
+        var sku = await flow.CreateProductAsync(stock: 10);
+        var id = await (await flow.Orders.PlaceOrderAsync(NewKey(), (sku, 3))).IdAsync();
+        await flow.Orders.WaitForStatusAsync(id, "AwaitingPayment");
+        Assert.Equal(7, await flow.StockOfAsync(sku));
+
+        await Task.WhenAll(Enumerable.Range(0, copies).Select(_ => flow.SendAsync(Topology.Orders, Topology.StockCommands, new ReleaseStock(id))));
+        // A reserva e as oito devoluções.
+        await WaitForAnswersAsync(id, copies + 1);
+
+        Assert.Equal(10, await flow.StockOfAsync(sku));
+        Assert.Equal((long)copies, await flow.ReceivedAsync<StockReleased>("orders", id));
+    }
+
+    [Fact]
+    public async Task Release_that_arrives_first_prevents_the_reservation()
+    {
+        var sku = await flow.CreateProductAsync(stock: 10);
+        var id = await flow.CreatePendingOrderAsync();
+
+        await flow.SendAsync(Topology.Orders, Topology.StockCommands, new ReleaseStock(id));
+        await WaitForAnswersAsync(id, 1);
+        await flow.SendToInventoryAsync(new ReserveStock(id, [new StockRequest(sku, 1)]));
+        await flow.Orders.WaitForStatusAsync(id, "Cancelled");
+
+        Assert.Equal(10, await flow.StockOfAsync(sku));
+    }
+
     private Task WaitForAnswersAsync(Guid orderId, long expected) =>
         Eventually.TrueAsync(
-            async () => await flow.ScalarAsync<long>("orders", $"""
-                SELECT count(*) FROM wolverine.wolverine_incoming_envelopes
-                WHERE status = 'Handled' AND position(convert_to({orderId.ToString()}, 'UTF8') IN body) > 0
-                """) == expected,
+            async () => await flow.HandledAsync("orders", orderId) == expected,
             () => $"O Orders não processou {expected} respostas do pedido {orderId}.");
 
     private Task<long> CountOrdersAsync(string sku, string status) =>

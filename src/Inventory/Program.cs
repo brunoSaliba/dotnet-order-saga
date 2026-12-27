@@ -4,10 +4,11 @@ using OrderSaga.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults("inventory");
-builder.AddServiceMessaging<InventoryDbContext>(Topology.Inventory, routes =>
+builder.AddServiceMessaging<InventoryDbContext>(Topology.Inventory, options =>
 {
-    routes.Send<StockReserved>(from: Topology.Inventory, to: Topology.Orders);
-    routes.Send<StockRejected>(from: Topology.Inventory, to: Topology.Orders);
+    options.Send<StockReserved>(from: Topology.Inventory, to: Topology.StockEvents);
+    options.Send<StockRejected>(from: Topology.Inventory, to: Topology.StockEvents);
+    options.Send<StockReleased>(from: Topology.Inventory, to: Topology.StockEvents);
 });
 
 var app = builder.Build();

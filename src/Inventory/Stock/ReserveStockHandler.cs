@@ -24,11 +24,7 @@ public static class ReserveStockHandler
             return reservation.ToReply();
         }
 
-        // Travar sempre na mesma ordem evita que dois pedidos com os mesmos itens esperem um pelo outro.
-        var skus = message.Items.Select(item => item.Sku).ToArray();
-        var stock = await db.StockItems
-            .FromSql($"SELECT * FROM stock_items WHERE sku = ANY ({skus}) ORDER BY sku FOR UPDATE")
-            .ToDictionaryAsync(item => item.Sku, cancellationToken);
+        var stock = await db.LockStockAsync(message.Items.Select(item => item.Sku), cancellationToken);
         reservation.Decide(message.Items, stock);
 
         return reservation.ToReply();

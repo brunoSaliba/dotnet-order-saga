@@ -11,6 +11,13 @@ public sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> opti
 
     public DbSet<Reservation> Reservations => Set<Reservation>();
 
+    /// <summary>Lê os produtos e os trava até o fim da transação.</summary>
+    /// <remarks>Travar sempre na mesma ordem evita que dois pedidos com os mesmos itens esperem um pelo outro.</remarks>
+    public Task<Dictionary<string, StockItem>> LockStockAsync(IEnumerable<string> skus, CancellationToken cancellationToken) =>
+        StockItems
+            .FromSql($"SELECT * FROM stock_items WHERE sku = ANY ({skus.ToArray()}) ORDER BY sku FOR UPDATE")
+            .ToDictionaryAsync(item => item.Sku, cancellationToken);
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<StockItem>(item =>

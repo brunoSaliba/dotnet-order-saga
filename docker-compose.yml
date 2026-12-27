@@ -201,6 +201,7 @@ services:
       Database__Username: payments_app
       Messaging__Host: rabbitmq
       Messaging__Username: payments
+      Gateway__Url: http://fake-gateway:8080
       OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
     secrets:
       - source: payments_app_password
@@ -238,6 +239,8 @@ services:
       Database__Host: postgres
       Database__Name: gateway
       Database__Username: gateway_app
+      # Decline recusa todo pagamento novo.
+      Gateway__Mode: ${GATEWAY_MODE:-Approve}
     secrets:
       - source: gateway_app_password
         target: Database__Password

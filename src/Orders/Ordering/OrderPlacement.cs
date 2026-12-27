@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using OrderSaga.Contracts;
+using Wolverine;
 using Wolverine.EntityFrameworkCore;
 
 namespace OrderSaga.Orders.Ordering;
@@ -20,7 +22,7 @@ public abstract record PlacementResult
 }
 
 /// <summary>Cria pedidos, no máximo um por chave de idempotência.</summary>
-public sealed class OrderPlacement(IServiceScopeFactory scopes, TimeProvider clock)
+public sealed class OrderPlacement(IServiceScopeFactory scopes, TimeProvider clock, IOptions<OrderOptions> options)
 {
     public async Task<PlacementResult> PlaceAsync(string key, IReadOnlyList<OrderLine> lines, CancellationToken cancellationToken)
     {
@@ -81,9 +83,10 @@ public sealed class OrderPlacement(IServiceScopeFactory scopes, TimeProvider clo
         db.Add(new IdempotencyKey(key, hash, order.Id));
         db.Add(new OrderProcess(order));
 
-        // Pedido, chave, saga e mensagem são gravados na mesma transação. O envio ao broker só começa depois dela;
+        // Pedido, chave, saga, prazo e comando são gravados na mesma transação. O envio ao broker só começa depois dela;
         // se o broker estiver fora do ar, a mensagem espera no banco.
         await outbox.PublishAsync(new ReserveStock(order.Id, [.. lines.Select(line => new StockRequest(line.Sku, line.Quantity))]));
+        await outbox.ScheduleAsync(new OrderDeadline(order.Id), options.Value.Deadline);
         await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
 
         return new PlacementResult.Accepted(order);
