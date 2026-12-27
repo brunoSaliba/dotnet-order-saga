@@ -2,6 +2,7 @@ using JasperFx;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using OrderSaga.Contracts;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
@@ -28,6 +29,7 @@ public static class MessagingExtensions
         where TContext : DbContext
     {
         builder.AddServiceDatabase<TContext>();
+        builder.Services.AddHostedService<DeadLetterMetrics<TContext>>();
 
         var connectionString = builder.Configuration.GetDatabaseConnectionString();
         var broker = builder.Configuration.GetRequiredSection("Messaging");

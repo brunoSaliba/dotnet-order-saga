@@ -39,6 +39,9 @@ public sealed class Order
 
     public DateTimeOffset CreatedAt { get; private set; }
 
+    /// <summary>Repete a última data da linha do tempo, para as métricas acharem o pedido mais parado com um índice.</summary>
+    public DateTimeOffset StatusChangedAt { get; private set; }
+
     public IReadOnlyList<OrderItem> Items => _items;
 
     public IReadOnlyList<TimelineEntry> Timeline => _timeline;
@@ -57,6 +60,7 @@ public sealed class Order
     public void MoveTo(OrderStatus status, DateTimeOffset now)
     {
         Status = status;
+        StatusChangedAt = now;
         _timeline.Add(new TimelineEntry(status, now));
     }
 }

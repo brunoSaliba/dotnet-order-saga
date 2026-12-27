@@ -37,7 +37,7 @@ public static class ServiceDefaultsExtensions
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation()
-                .AddMeter("Wolverine"));
+                .AddMeter("Wolverine", ServiceMeter.Name));
 
         // Sem coletor configurado (testes, por exemplo), nada é exportado.
         if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))

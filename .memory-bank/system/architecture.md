@@ -23,10 +23,21 @@
 ## Pagamento
 
 - `ChargePaymentHandler` e `CancelPaymentHandler` usam `[NonTransactional]` e duas transações curtas, com a chamada HTTP entre elas (ADR 5).
-- `GatewayClient` transforma timeout, erro de rede, status e corpo inesperados em `UnknownGatewayResultException`. Isso nunca é recusa.
+- `GatewayClient` transforma timeout, erro de rede, circuito aberto, status e corpo inesperados em `UnknownGatewayResultException`. Isso nunca é recusa.
+- `GatewayProtection` envolve cada chamada com nova tentativa imediata, circuit breaker e timeout do Polly (ADR 6). O timeout do `HttpClient` fica desligado de propósito: chegaria como cancelamento, que o circuito não conta.
+- `ChargePaymentHandler.Configure` tenta sem limite. O contador de tentativas do Wolverine é da mensagem, somando todos os erros: uma regra com lista fixa pode já estar esgotada quando o erro dela aparece.
 - É um singleton com o próprio `HttpClient`: o Wolverine não gera código para os clientes de `AddHttpClient<T>`.
 - No gateway, `ledger_entries` guarda cobranças e estornos. A soma por chave é o valor retido.
-- Os testes do Payments usam `GatewayProxy`, que segura ou troca a resposta do gateway.
+- Os testes do Payments usam `GatewayProxy`, que segura ou troca a resposta do gateway. `PaymentFlowFixture` sobe o Payments com um mínimo de chamadas alto, para o circuito não abrir; os testes do circuito têm ambiente próprio.
+
+## Observabilidade
+
+- `ServiceMeter` é o medidor dos serviços. Os números de pedidos e de mortas são lidos do banco a cada 15 segundos por um `DatabaseSampler`, que publica `NaN` quando a leitura falha: sem isso, o OpenTelemetry continuaria enviando o último valor.
+- `orders.status_changed_at` repete a última data da linha do tempo, só para as métricas.
+- O painel é `deploy/grafana/order-saga.json`. Mudança feita pela tela não é gravada. Com várias instâncias, as contagens do banco se repetem: usar `max`, e não `sum`.
+- `tests/compose/check_observability.py` confere trace, painel, reprocessamento e segredos no ambiente do Compose. Uma consulta nova no painel entra na verificação sozinha.
+- Reprocessar é `storage replay -t <tipo do erro>` no contêiner do serviço. O procedimento está no README.
+- Os testes rodam cada serviço da própria pasta de build: a linha de comando do Wolverine carrega todas as DLLs da pasta.
 
 ## Criar uma migration
 

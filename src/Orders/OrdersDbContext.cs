@@ -43,6 +43,7 @@ public sealed class OrdersDbContext(DbContextOptions<OrdersDbContext> options) :
             order.Property(row => row.Id).ValueGeneratedNever();
             order.Property(row => row.Status).HasConversion<string>().HasMaxLength(StatusLength);
             order.Property(row => row.Total).HasPrecision(12, 2);
+            order.HasIndex(row => new { row.Status, row.StatusChangedAt });
             order.HasMany(row => row.Items).WithOne().HasForeignKey("OrderId").IsRequired();
             order.HasMany(row => row.Timeline).WithOne().HasForeignKey("OrderId").IsRequired();
         });

@@ -3,7 +3,7 @@ using OrderSaga.Contracts;
 
 namespace OrderSaga.IntegrationTests;
 
-/// <summary>Critério A9 (guardar) e invariante S3.</summary>
+/// <summary>Critério A9 (guardar e reprocessar) e invariante S3.</summary>
 [Collection(nameof(OrderFlowFixture))]
 public sealed class DeadLetterTests(OrderFlowFixture flow)
 {
@@ -68,6 +68,30 @@ public sealed class DeadLetterTests(OrderFlowFixture flow)
         // A falha vem depois da baixa e da linha do pedido: as duas precisam ter sido desfeitas.
         Assert.Equal(10, await flow.StockOfAsync(sku));
         Assert.Equal(0L, await flow.ScalarAsync<long>("inventory", $"SELECT count(*) FROM reservations WHERE order_id = {command.OrderId}"));
+    }
+
+    [Fact]
+    public async Task Replayed_message_moves_the_order_on_and_reserves_once()
+    {
+        var sku = await flow.CreateProductAsync(stock: 10);
+        var command = new ReserveStock(await flow.CreatePendingOrderAsync(), [new StockRequest(sku, 3)]);
+        await flow.ExecuteAsync(
+            "inventory",
+            System.Runtime.CompilerServices.FormattableStringFactory.Create($$"""
+                CREATE FUNCTION replay_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'falha provocada pelo teste'; END $$;
+                CREATE TRIGGER replay_fail BEFORE INSERT ON reservation_items
+                  FOR EACH ROW WHEN (NEW.order_id = '{{command.OrderId}}') EXECUTE FUNCTION replay_fail();
+                """),
+            role: "owner");
+        var id = await flow.SendToInventoryAsync(command);
+        await Eventually.TrueAsync(() => flow.IsDeadAsync("inventory", id), () => "A mensagem não foi guardada como morta.");
+        await flow.ExecuteAsync("inventory", $"DROP TRIGGER replay_fail ON reservation_items", role: "owner");
+
+        await flow.ReplayAsync("Inventory", id);
+
+        await flow.Orders.WaitForStatusAsync(command.OrderId, "AwaitingPayment", TimeSpan.FromMinutes(1));
+        Assert.Equal(7, await flow.StockOfAsync(sku));
+        Assert.False(await flow.IsDeadAsync("inventory", id));
     }
 
     private Task<Guid> SendAsync(string? messageType, string body) =>

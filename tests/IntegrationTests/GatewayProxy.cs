@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace OrderSaga.IntegrationTests;
 
-internal sealed record GatewayAnswer(int Status, string Body);
+internal sealed record GatewayAnswer(int Status, string Body, string? Location = null);
 
 /// <summary>
 /// O que fazer com uma chamada. <paramref name="forward"/> a repassa ao gateway. Uma exceção derruba a conexão.
@@ -39,6 +39,8 @@ internal sealed class GatewayProxy : IAsyncDisposable
             await HandleAsync(context, Charge, JsonElement.Parse(body).GetProperty("key").GetGuid(), body);
         });
         _app.MapPost("/charges/{key:guid}/void", (HttpContext context, Guid key) => HandleAsync(context, Void, key, body: ""));
+        // O destino dos redirecionamentos: quem seguir um recebe um resultado válido, sem ter chamado o gateway.
+        _app.MapGet("/redirected/{result}", (string result) => Results.Json(new { result }));
     }
 
     public string Url => _app.Urls.Single();
@@ -81,6 +83,7 @@ internal sealed class GatewayProxy : IAsyncDisposable
         {
             var answer = behavior is null ? await ForwardAsync() : await behavior(ForwardAsync);
             context.Response.StatusCode = answer.Status;
+            context.Response.Headers.Location = answer.Location;
             await context.Response.WriteAsync(answer.Body);
         }
         catch (Exception)

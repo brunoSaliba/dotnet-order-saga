@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Logging.Abstractions;
 using OrderSaga.Contracts;
 using OrderSaga.Orders.Ordering;
@@ -23,7 +24,7 @@ public sealed class OrderProcessTests
         Assert.Equal(new ChargePayment(_order.Id, 3.50m), Reserved());
 
         AssertStatus(OrderStatus.AwaitingPayment, OrderStatus.Pending, OrderStatus.AwaitingPayment);
-        Assert.Equal(AnsweredAt, _order.Timeline[^1].OccurredAt);
+        Assert.Equal((AnsweredAt, AnsweredAt), (_order.Timeline[^1].OccurredAt, _order.StatusChangedAt));
         Assert.False(_saga.IsCompleted());
     }
 
@@ -122,6 +123,31 @@ public sealed class OrderProcessTests
         Assert.Empty(Deadline());
         AssertStatus(OrderStatus.Cancelling, OrderStatus.Pending, OrderStatus.AwaitingPayment, OrderStatus.Cancelling);
         Assert.False(_saga.IsCompleted());
+    }
+
+    [Fact]
+    public void Ended_order_records_its_duration_once()
+    {
+        var recorded = new List<(double Seconds, object? Status)>();
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, current) =>
+            {
+                if (instrument.Name == "order_saga.order.duration")
+                {
+                    current.EnableMeasurementEvents(instrument);
+                }
+            },
+        };
+        listener.SetMeasurementEventCallback<double>((_, seconds, tags, _) => recorded.Add((seconds, tags[0].Value)));
+        listener.Start();
+
+        Reserved();
+        Assert.Empty(recorded);
+        Approved();
+        Approved();
+
+        Assert.Equal([(3, "Confirmed")], recorded);
     }
 
     private ChargePayment? Reserved() => _saga.Handle(new StockReserved(_order.Id), _order, AnsweredAt, Logger);

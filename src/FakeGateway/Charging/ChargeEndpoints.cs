@@ -16,8 +16,9 @@ public static class ChargeEndpoints
 {
     public static void MapCharges(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/charges", ChargeAsync);
-        app.MapPost("/charges/{key:guid}/void", VoidAsync);
+        var charges = app.MapGroup("/charges").AddEndpointFilter<SimulatedFailures>();
+        charges.MapPost("", ChargeAsync);
+        charges.MapPost("{key:guid}/void", VoidAsync);
     }
 
     private static async Task<IResult> ChargeAsync(
