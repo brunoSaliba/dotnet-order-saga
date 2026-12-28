@@ -34,7 +34,7 @@ Execução local em 28/12/2026, no Windows com Docker Desktop. O CI ainda não r
 
 **Falhas intermitentes vistas nos testes.** Na primeira execução da suíte, um teste falhou porque outro contêiner pegou a porta escolhida para o RabbitMQ. O defeito é anterior a esta etapa; `ServiceProcess.FreePort` agora usa portas fora da faixa aleatória. Essa correção não passou pelos revisores. Dividir a suíte em três processos simultâneos também causou falhas: na primeira tentativa, um serviço achou outro programa na porta do RabbitMQ, provavelmente por faixas de portas sobrepostas, já separadas; na segunda, 11 testes passaram do tempo. A causa provável da segunda é carga: um processo sozinho já usa até 81% da CPU, e um dos 11 parou ao abrir, no próprio teste, uma conexão com o PostgreSQL. Os outros 10 dependem de um mesmo Payments, cujo log não foi guardado, então isso não está provado. O CI usa um processo só.
 
-**Falha da `main` ("só há logs de []"):** a causa não foi encontrada. A mensagem agora mostra o que o coletor recebeu, enviou e perdeu, e o CI imprime o registro do Loki quando falha. Pode acontecer de novo no PR.
+**Falha da `main` ("só há logs de []"):** aconteceu de novo no CI deste PR, e a mensagem nova levou à causa. O coletor recebeu 100 registros e não enviou nenhum, porque o Loki respondia "Ingester is shutting down". O Loki 3.7 faz isso quando o disco passa de 90% de uso. O mesmo erro foi reproduzido localmente, com o limite reduzido. O limite agora é 98%, e o CI mostra o uso do disco depois de construir as imagens. Essa correção não passou pelos revisores.
 
 ## Scope check
 

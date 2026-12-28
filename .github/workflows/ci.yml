@@ -60,6 +60,8 @@ jobs:
         run: |
           dotnet run --project deploy/Setup
           docker compose build
+          # Com o disco quase cheio, o Loki para de receber logs (docker-compose.yml).
+          df -h /
 
       - name: Sobe o ambiente em modo de produção
         run: |
