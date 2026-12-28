@@ -3,9 +3,15 @@ namespace OrderSaga.ChaosRunner;
 /// <param name="OrderId">O pedido com o problema, se for de um só.</param>
 public sealed record Problem(Guid? OrderId, string Description);
 
-/// <summary>Confere a promessa do projeto comparando os bancos antes e depois das quedas. Critério A12.</summary>
+/// <summary>A troca de um serviço por uma revisão nova, com pedidos chegando.</summary>
+public sealed record Update(string Service, int Accepted, int FailedAttempts, Shutdown Shutdown);
+
+/// <summary>Confere a promessa do projeto comparando os bancos antes e depois das quedas. Critérios A12 e A13.</summary>
 public static class Verification
 {
+    /// <summary>Metade do que o cluster espera antes de matar o processo.</summary>
+    private static readonly TimeSpan ShutdownLimit = TimeSpan.FromSeconds(30);
+
     /// <param name="accepted">Os pedidos que a API aceitou durante o teste.</param>
     /// <param name="acceptedWithoutBroker">Os que ela aceitou com o RabbitMQ fora do ar.</param>
     public static IReadOnlyList<Problem> FindProblems(
@@ -55,6 +61,40 @@ public static class Verification
         {
             problems.Add(new Problem(null, $"um serviço se encerrou sozinho, {after.Restarts - before.Restarts} vezes no total"));
         }
+
+        return problems;
+    }
+
+    /// <param name="accepted">Os pedidos que a API aceitou durante as trocas.</param>
+    /// <param name="after">Os bancos depois das trocas, e antes de qualquer queda.</param>
+    public static IReadOnlyList<Problem> FindUpdateProblems(IReadOnlyList<Update> updates, IReadOnlySet<Guid> accepted, Snapshot after)
+    {
+        var problems = new List<Problem>();
+        foreach (var (service, acceptedOrders, failedAttempts, shutdown) in updates)
+        {
+            if (acceptedOrders == 0)
+            {
+                problems.Add(new Problem(null, $"o teste não provou nada: nenhum pedido foi aceito na atualização de {service}"));
+            }
+
+            if (failedAttempts > 0)
+            {
+                problems.Add(new Problem(null, $"{failedAttempts} chamadas à API falharam na atualização de {service}"));
+            }
+
+            if (shutdown.ExitCode != 0 || shutdown.Duration > ShutdownLimit)
+            {
+                problems.Add(new Problem(
+                    null, $"o {service} antigo não se encerrou direito: código {shutdown.ExitCode} em {shutdown.Duration.TotalSeconds:0} segundos"));
+            }
+        }
+
+        // Sem nenhuma queda, só a falta de estoque explica um cancelamento.
+        var orders = after.Orders.ToDictionary(order => order.Id, order => order.Status);
+        var rejected = after.Reservations.Where(row => row.Status == "Rejected").Select(row => row.OrderId).ToHashSet();
+        problems.AddRange(accepted
+            .Where(id => orders.GetValueOrDefault(id) != "Confirmed" && !(orders.GetValueOrDefault(id) == "Cancelled" && rejected.Contains(id)))
+            .Select(id => new Problem(id, $"foi aceito durante uma atualização e ficou em {orders.GetValueOrDefault(id) ?? "nenhum estado"}")));
 
         return problems;
     }

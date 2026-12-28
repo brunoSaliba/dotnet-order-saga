@@ -1,0 +1,53 @@
+# Traces, métricas e logs ficam só no pod e se perdem com ele, como no Compose.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: grafana }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: grafana } }
+  template:
+    metadata: { labels: { app: grafana } }
+    spec:
+      # A imagem usa root por padrão. Um usuário qualquer serve, desde que as pastas de dados sejam dele.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: grafana
+          image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
+          # O motivo deste limite está no docker-compose.yml.
+          env: [{ name: LOKI_EXTRA_ARGS, value: -ingester.wal-disk-full-threshold=0.98 }]
+          resources: { requests: { cpu: 100m, memory: 768Mi }, limits: { memory: 1536Mi } }
+          readinessProbe:
+            httpGet: { path: /api/health, port: 3000 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tempo, mountPath: /var/tempo }
+            - { name: dashboards, mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/order-saga.yaml, subPath: dashboards.yaml, readOnly: true }
+            - { name: dashboards, mountPath: /etc/order-saga/dashboards/order-saga.json, subPath: order-saga.json, readOnly: true }
+      volumes:
+        - { name: data, emptyDir: {} }
+        - { name: tempo, emptyDir: {} }
+        - { name: dashboards, configMap: { name: grafana-dashboards } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: grafana }
+spec:
+  selector: { app: grafana }
+  ports: [{ port: 4317 }]
+---
+# À parte, porque um Service deste tipo abre uma porta no nó para cada porta dele.
+apiVersion: v1
+kind: Service
+metadata: { name: grafana-ui }
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local
+  selector: { app: grafana }
+  ports: [{ port: 3000, nodePort: 30300 }]

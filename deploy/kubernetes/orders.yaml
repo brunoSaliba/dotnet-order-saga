@@ -1,0 +1,50 @@
+# Recebe os pedidos e coordena as etapas.
+# O que é comum aos serviços (probes, recursos, segurança) está em every-service.patch.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  labels: { tier: service }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: orders } }
+  template:
+    metadata: { labels: { app: orders } }
+    spec:
+      initContainers:
+        - name: prepare
+          image: order-saga/orders:local
+          args: [prepare]
+          env:
+            - { name: Database__Host, value: postgres }
+            - { name: Database__Name, value: orders }
+            - { name: Database__Username, value: orders_owner }
+            - { name: Messaging__Host, value: rabbitmq }
+            - { name: Messaging__Username, value: provisioner }
+      containers:
+        - name: orders
+          image: order-saga/orders:local
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: Database__Host, value: postgres }
+            - { name: Database__Name, value: orders }
+            - { name: Database__Username, value: orders_app }
+            - { name: Messaging__Host, value: rabbitmq }
+            - { name: Messaging__Username, value: orders }
+            # Quanto um pedido pode demorar antes de ser cancelado. O teste de caos usa menos.
+            - { name: Orders__Deadline, value: "00:05:00" }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://grafana:4317 }
+            - { name: OTEL_METRIC_EXPORT_INTERVAL, value: "15000" }
+      volumes:
+        - { name: secrets, secret: { secretName: orders } }
+        - { name: prepare-secrets, secret: { secretName: orders-prepare } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: orders }
+spec:
+  type: NodePort
+  # Mantém o endereço de quem chama. Sem isto, um pod passaria pela regra de rede usando o endereço do nó.
+  externalTrafficPolicy: Local
+  selector: { app: orders }
+  ports: [{ port: 8080, nodePort: 30080 }]

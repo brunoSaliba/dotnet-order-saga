@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "checkpoint": "001-checkpoint",
+  "task_id": "FEAT-005",
+  "created_at": "2026-12-28T15:10:42+00:00",
+  "agent": "Claude Code",
+  "phase": "implementation",
+  "current_unit": "Etapa 5 pronta para o PR",
+  "next_action": "Commit, push e PR, quando o usuário pedir; medir o job Kubernetes no CI",
+  "summary": "Sistema no kind com Kustomize, regras de rede e teste de caos com atualização sem parada",
+  "completed": [
+    "Manifests, check_isolation.py, ChaosRunner --kubernetes, job no CI, README, ADR 8, SECURITY e Memory Bank"
+  ],
+  "in_progress": [],
+  "decisions": [],
+  "known_issues": [
+    "Uma das tres execucoes demorou 71 s para terminar os pedidos, sem causa identificada"
+  ],
+  "verification": [
+    "Tres execucoes do caos no cluster (uma com 2 CPUs), uma no Compose, isolamento com 160 conexoes, 39 testes unitarios"
+  ],
+  "workflow_snapshot": {
+    "gates": {
+      "definition": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      },
+      "plan": {
+        "status": "approved",
+        "approved_by": "Bruno Saliba",
+        "approved_at": "2026-12-28T14:02:25+00:00"
+      },
+      "security": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      },
+      "production": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      }
+    },
+    "status": {
+      "product": "not_required",
+      "specification": "not_required",
+      "architecture": "not_required",
+      "artifact_review": "completed",
+      "threat_model": "completed",
+      "planning": "completed",
+      "implementation": "completed",
+      "testing": "completed",
+      "verification": "not_required",
+      "code_review": "completed",
+      "security_review": "completed",
+      "retrospective": "not_required",
+      "production_plan": "not_required",
+      "production_verification": "not_required"
+    },
+    "repo_write_scope": [
+      "deploy/",
+      "chaos/",
+      "tests/",
+      "docs/",
+      ".memory-bank/",
+      "README.md",
+      "SECURITY.md",
+      ".github/workflows/ci.yml"
+    ],
+    "external_actions_allowed": [
+      {
+        "plugin": "GitHub",
+        "action": "create_or_update_pr",
+        "effect": "EXTERNAL_WRITE",
+        "target": "brunoSaliba/dotnet-order-saga",
+        "purpose": "Abrir e atualizar o PR da tarefa"
+      },
+      {
+        "plugin": "GitHub",
+        "action": "rerun_failed_jobs",
+        "effect": "EXTERNAL_WRITE",
+        "target": "brunoSaliba/dotnet-order-saga",
+        "purpose": "Rodar de novo jobs que falharam no CI"
+      }
+    ],
+    "blocked": false,
+    "block_reason": null
+  },
+  "git": {
+    "git_available": true,
+    "branch": "feature/FEAT-005-local-kubernetes",
+    "head": "500b8167bdb571191f713324ba0f182b6cf59152",
+    "working_tree": "dirty",
+    "changed_files": [
+      ".github/workflows/ci.yml",
+      ".memory-bank/project/project-charter.md",
+      ".memory-bank/system/architecture.md",
+      ".tasks/FEAT-005-local-kubernetes/plan.md",
+      ".tasks/FEAT-005-local-kubernetes/review.md",
+      "README.md",
+      "SECURITY.md",
+      "chaos/ChaosRunner/ComposeEnvironment.cs",
+      "chaos/ChaosRunner/Docker.cs",
+      "chaos/ChaosRunner/IEnvironment.cs",
+      "chaos/ChaosRunner/KubernetesEnvironment.cs",
+      "chaos/ChaosRunner/Load.cs",
+      "chaos/ChaosRunner/Program.cs",
+      "chaos/ChaosRunner/Rows.cs",
+      "chaos/ChaosRunner/Scenario.cs",
+      "chaos/ChaosRunner/Snapshot.cs",
+      "chaos/ChaosRunner/Verification.cs",
+      "deploy/kubernetes/every-pod.patch.yaml",
+      "deploy/kubernetes/every-service.patch.yaml",
+      "deploy/kubernetes/fake-gateway.yaml",
+      "deploy/kubernetes/grafana.yaml",
+      "deploy/kubernetes/inventory.yaml",
+      "deploy/kubernetes/kind.yaml",
+      "deploy/kubernetes/namespace.yaml",
+      "deploy/kubernetes/network.yaml",
+      "deploy/kubernetes/orders.yaml",
+      "deploy/kubernetes/payments.yaml",
+      "deploy/kubernetes/postgres.yaml",
+      "deploy/kubernetes/rabbitmq.yaml",
+      "deploy/kustomization.yaml",
+      "docs/adr/0008-kubernetes-local-com-kind.md",
+      "tests/IntegrationTests/ConnectionBudgetTests.cs",
+      "tests/UnitTests/ChaosVerificationTests.cs",
+      "tests/UnitTests/KubernetesEnvironmentTests.cs",
+      "tests/UnitTests/ManifestTests.cs",
+      "tests/UnitTests/UnitTests.csproj",
+      "tests/kubernetes/check_isolation.py"
+    ],
+    "untracked_files": [
+      ".tasks/FEAT-005-local-kubernetes/plan.md",
+      ".tasks/FEAT-005-local-kubernetes/review.md",
+      "chaos/ChaosRunner/Docker.cs",
+      "chaos/ChaosRunner/IEnvironment.cs",
+      "chaos/ChaosRunner/KubernetesEnvironment.cs",
+      "chaos/ChaosRunner/Rows.cs",
+      "deploy/kubernetes/every-pod.patch.yaml",
+      "deploy/kubernetes/every-service.patch.yaml",
+      "deploy/kubernetes/fake-gateway.yaml",
+      "deploy/kubernetes/grafana.yaml",
+      "deploy/kubernetes/inventory.yaml",
+      "deploy/kubernetes/kind.yaml",
+      "deploy/kubernetes/namespace.yaml",
+      "deploy/kubernetes/network.yaml",
+      "deploy/kubernetes/orders.yaml",
+      "deploy/kubernetes/payments.yaml",
+      "deploy/kubernetes/postgres.yaml",
+      "deploy/kubernetes/rabbitmq.yaml",
+      "deploy/kustomization.yaml",
+      "docs/adr/0008-kubernetes-local-com-kind.md",
+      "tests/UnitTests/KubernetesEnvironmentTests.cs",
+      "tests/UnitTests/ManifestTests.cs",
+      "tests/kubernetes/check_isolation.py"
+    ],
+    "working_tree_fingerprint": "a182973e49ed1d31b6752fdd4c5fe583cca632c17bbaa209d7a308f38c7197ae"
+  }
+}

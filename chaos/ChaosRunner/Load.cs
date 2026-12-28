@@ -8,6 +8,7 @@ namespace OrderSaga.ChaosRunner;
 public enum Phase
 {
     Normal,
+    Updating,
     PaymentsDown,
     BrokerDown,
 }
@@ -28,7 +29,7 @@ public sealed class Load(HttpClient api)
     private int _failedAttempts;
     private volatile Phase _phase;
 
-    /// <summary>O que está fora do ar agora. Cada pedido é contado na fase em que a resposta chegou.</summary>
+    /// <summary>O que está acontecendo com o ambiente agora. Cada pedido é contado na fase em que a resposta chegou.</summary>
     public Phase Phase
     {
         get => _phase;

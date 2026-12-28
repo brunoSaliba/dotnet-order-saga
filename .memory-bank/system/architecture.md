@@ -42,9 +42,18 @@
 ## Quedas
 
 - `ListenerWatchdog` encerra o serviço quando o RabbitMQ volta com um consumidor pausado, por um defeito do Wolverine 7.4.3 (ADR 7). Ao atualizar o Wolverine, tirar a proteção e rodar `DoubleOutageTests` diz se ela ainda é necessária.
-- `DatabaseExtensions.MaxConnectionsPerPool` limita as conexões. Cada serviço com Wolverine tem dois pools e uma conexão de liderança. `ConnectionBudgetTests` faz a conta para uma cópia de cada serviço; com réplicas, é preciso refazê-la.
-- `chaos/ChaosRunner` derruba o Payments e o RabbitMQ no Compose e confere cada pedido nos quatro bancos. `Verification` é uma função pura, com um teste para cada defeito que ela aponta. `ComposeEnvironment` é a única parte que conhece o Docker.
+- `DatabaseExtensions.MaxConnectionsPerPool` limita as conexões. Cada serviço com Wolverine tem dois pools e uma conexão de liderança. `ConnectionBudgetTests` faz a conta para uma cópia de cada serviço no Compose e duas no cluster, por causa das atualizações. Com réplicas, é preciso refazê-la.
+- `chaos/ChaosRunner` derruba o Payments e o RabbitMQ, no Compose ou no cluster (`--kubernetes`), e confere cada pedido nos quatro bancos. `Verification` é uma função pura, com um teste para cada defeito que ela aponta. `IEnvironment` separa o roteiro do lugar onde o sistema roda. Só no cluster, ele também atualiza os três serviços, antes das quedas.
 - `ORDERS_DEADLINE` e `TELEMETRY_LOGS` são variáveis do Compose para o teste de caos e para o CI.
+
+## Kubernetes local
+
+- `deploy/kustomization.yaml` monta tudo. O que é comum aos quatro serviços está em `deploy/kubernetes/every-service.patch.yaml`; serviço novo precisa do rótulo `tier: service` e de uma regra em `network.yaml`.
+- A API e o Grafana só atendem de fora do cluster. A regra exclui a faixa de endereços dos pods, fixada em `kind.yaml`, e depende de `externalTrafficPolicy: Local` e da regra de saída `no-way-out`: sem ela, um pod entraria pela máquina. Um serviço com destino externo precisa de regra de saída própria.
+- As probes do Orders precisam do cabeçalho `Host: localhost`, por causa de `AllowedHosts`.
+- `tests/kubernetes/check_isolation.py` confere portas, conexões entre pods, privilégios, segredos e probes. Conexão nova entre serviços entra em `ALLOWED`.
+- `KubernetesEnvironment` roda tudo dentro do nó, com `docker exec`. Para derrubar, zera as cópias antes do SIGKILL: na outra ordem, o cluster religaria o processo.
+- As imagens têm a tag fixa `local`. Depois de carregar uma nova com `kind load`, é preciso `kubectl rollout restart`.
 
 ## Criar uma migration
 

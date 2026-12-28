@@ -12,7 +12,14 @@ Console.CancelKeyPress += (_, pressed) =>
 
 try
 {
-    return await new Scenario(ComposeEnvironment.Find()).RunAsync(stop.Token) ? 0 : 1;
+    IEnvironment environment = args switch
+    {
+        [] => ComposeEnvironment.Find(),
+        ["--kubernetes"] => new KubernetesEnvironment(),
+        _ => throw new ChaosException("a única opção é --kubernetes. Sem ela, o teste usa o Docker Compose."),
+    };
+
+    return await new Scenario(environment).RunAsync(stop.Token) ? 0 : 1;
 }
 catch (OperationCanceledException) when (stop.IsCancellationRequested)
 {

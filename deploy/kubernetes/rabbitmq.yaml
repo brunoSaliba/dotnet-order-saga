@@ -1,0 +1,40 @@
+# StatefulSet: o RabbitMQ guarda os dados numa pasta com o nome da máquina, que assim é sempre rabbitmq-0.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: rabbitmq }
+spec:
+  replicas: 1
+  serviceName: rabbitmq
+  selector: { matchLabels: { app: rabbitmq } }
+  template:
+    metadata: { labels: { app: rabbitmq } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 100, runAsGroup: 101, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4-management-alpine@sha256:6d46b6db6905068152b2930d3301ec7a8ab5ed4b287e2c8f57f23c86a338cd5a
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 512Mi } }
+          # A porta só abre depois de as definições carregarem.
+          readinessProbe:
+            exec: { command: [nc, -z, 127.0.0.1, "5672"] }
+            periodSeconds: 3
+            timeoutSeconds: 3
+          # O teste de caos usa esta espera para matar o processo antes de ele se encerrar por conta própria.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/rabbitmq }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: conf, mountPath: /etc/rabbitmq/conf.d/20-order-saga.conf, subPath: rabbitmq.conf, readOnly: true }
+      volumes:
+        - { name: secrets, secret: { secretName: rabbitmq } }
+        - { name: conf, configMap: { name: rabbitmq-conf } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 1Gi } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: rabbitmq }
+spec:
+  selector: { app: rabbitmq }
+  ports: [{ port: 5672 }]
