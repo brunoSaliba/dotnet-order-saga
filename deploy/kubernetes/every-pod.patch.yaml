@@ -1,0 +1,12 @@
+# Vale para todos os pods.
+# Nenhum deles fala com a API do Kubernetes, então nenhum recebe credencial dela.
+- op: add
+  path: /spec/template/spec/automountServiceAccountToken
+  value: false
+# Sem isto, o cluster criaria variáveis como RABBITMQ_PORT, que o RabbitMQ leria como configuração.
+- op: add
+  path: /spec/template/spec/enableServiceLinks
+  value: false
+- op: add
+  path: /spec/template/spec/containers/0/securityContext
+  value: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }

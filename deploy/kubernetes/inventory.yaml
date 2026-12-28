@@ -1,0 +1,38 @@
+# Reserva e devolve itens.
+# O que é comum aos serviços (probes, recursos, segurança) está em every-service.patch.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory
+  labels: { tier: service }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: inventory } }
+  template:
+    metadata: { labels: { app: inventory } }
+    spec:
+      initContainers:
+        - name: prepare
+          image: order-saga/inventory:local
+          args: [prepare]
+          env:
+            - { name: Database__Host, value: postgres }
+            - { name: Database__Name, value: inventory }
+            - { name: Database__Username, value: inventory_owner }
+            - { name: Messaging__Host, value: rabbitmq }
+            - { name: Messaging__Username, value: provisioner }
+      containers:
+        - name: inventory
+          image: order-saga/inventory:local
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: Database__Host, value: postgres }
+            - { name: Database__Name, value: inventory }
+            - { name: Database__Username, value: inventory_app }
+            - { name: Messaging__Host, value: rabbitmq }
+            - { name: Messaging__Username, value: inventory }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://grafana:4317 }
+            - { name: OTEL_METRIC_EXPORT_INTERVAL, value: "15000" }
+      volumes:
+        - { name: secrets, secret: { secretName: inventory } }
+        - { name: prepare-secrets, secret: { secretName: inventory-prepare } }

@@ -1,0 +1,42 @@
+# Simula o meio de pagamento. Só o Payments o alcança (network.yaml).
+# O que é comum aos serviços (probes, recursos, segurança) está em every-service.patch.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-gateway
+  labels: { tier: service }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: fake-gateway } }
+  template:
+    metadata: { labels: { app: fake-gateway } }
+    spec:
+      initContainers:
+        - name: prepare
+          image: order-saga/fake-gateway:local
+          args: [prepare]
+          env:
+            - { name: Database__Host, value: postgres }
+            - { name: Database__Name, value: gateway }
+            - { name: Database__Username, value: gateway_owner }
+      containers:
+        - name: fake-gateway
+          image: order-saga/fake-gateway:local
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: Database__Host, value: postgres }
+            - { name: Database__Name, value: gateway }
+            - { name: Database__Username, value: gateway_app }
+            - { name: Gateway__Mode, value: Approve }
+            - { name: Gateway__Latency, value: "00:00:00" }
+            - { name: Gateway__ErrorRate, value: "0" }
+      volumes:
+        - { name: secrets, secret: { secretName: fake-gateway } }
+        - { name: prepare-secrets, secret: { secretName: fake-gateway-prepare } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: fake-gateway }
+spec:
+  selector: { app: fake-gateway }
+  ports: [{ port: 8080 }]

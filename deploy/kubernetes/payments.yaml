@@ -1,0 +1,39 @@
+# Cobra e estorna no gateway.
+# O que é comum aos serviços (probes, recursos, segurança) está em every-service.patch.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments
+  labels: { tier: service }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: payments } }
+  template:
+    metadata: { labels: { app: payments } }
+    spec:
+      initContainers:
+        - name: prepare
+          image: order-saga/payments:local
+          args: [prepare]
+          env:
+            - { name: Database__Host, value: postgres }
+            - { name: Database__Name, value: payments }
+            - { name: Database__Username, value: payments_owner }
+            - { name: Messaging__Host, value: rabbitmq }
+            - { name: Messaging__Username, value: provisioner }
+      containers:
+        - name: payments
+          image: order-saga/payments:local
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: Database__Host, value: postgres }
+            - { name: Database__Name, value: payments }
+            - { name: Database__Username, value: payments_app }
+            - { name: Messaging__Host, value: rabbitmq }
+            - { name: Messaging__Username, value: payments }
+            - { name: Gateway__Url, value: http://fake-gateway:8080 }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://grafana:4317 }
+            - { name: OTEL_METRIC_EXPORT_INTERVAL, value: "15000" }
+      volumes:
+        - { name: secrets, secret: { secretName: payments } }
+        - { name: prepare-secrets, secret: { secretName: payments-prepare } }

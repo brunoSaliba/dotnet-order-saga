@@ -1,0 +1,75 @@
+# Tudo que roda no cluster: kubectl --context kind-order-saga apply -k deploy
+# Não mostre nem guarde a saída de "kubectl kustomize deploy": ela contém as senhas.
+# Fica nesta pasta, e não em kubernetes/, porque o Kustomize não lê arquivos acima da própria pasta.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: order-saga
+
+resources:
+  - kubernetes/namespace.yaml
+  - kubernetes/network.yaml
+  - kubernetes/postgres.yaml
+  - kubernetes/rabbitmq.yaml
+  - kubernetes/grafana.yaml
+  - kubernetes/orders.yaml
+  - kubernetes/inventory.yaml
+  - kubernetes/payments.yaml
+  - kubernetes/fake-gateway.yaml
+
+patches:
+  - path: kubernetes/every-pod.patch.yaml
+    target: { kind: Deployment|StatefulSet }
+  - path: kubernetes/every-service.patch.yaml
+    target: { labelSelector: tier=service }
+
+configMapGenerator:
+  - name: postgres-init
+    files: [postgres/init.sh]
+  - name: rabbitmq-conf
+    files: [rabbitmq/rabbitmq.conf]
+  - name: grafana-dashboards
+    files: [grafana/dashboards.yaml, grafana/order-saga.json]
+
+# As senhas vêm de deploy/Setup. Cada contêiner recebe só as suas.
+secretGenerator:
+  - name: postgres
+    files:
+      - .secrets/postgres_password
+      - .secrets/orders_owner_password
+      - .secrets/orders_app_password
+      - .secrets/inventory_owner_password
+      - .secrets/inventory_app_password
+      - .secrets/payments_owner_password
+      - .secrets/payments_app_password
+      - .secrets/gateway_owner_password
+      - .secrets/gateway_app_password
+  - name: rabbitmq
+    files: [.secrets/rabbitmq_definitions.json]
+  - name: orders-prepare
+    files:
+      - Database__Password=.secrets/orders_owner_password
+      - Messaging__Password=.secrets/rabbitmq_provisioner_password
+  - name: orders
+    files:
+      - Database__Password=.secrets/orders_app_password
+      - Messaging__Password=.secrets/rabbitmq_orders_password
+  - name: inventory-prepare
+    files:
+      - Database__Password=.secrets/inventory_owner_password
+      - Messaging__Password=.secrets/rabbitmq_provisioner_password
+  - name: inventory
+    files:
+      - Database__Password=.secrets/inventory_app_password
+      - Messaging__Password=.secrets/rabbitmq_inventory_password
+  - name: payments-prepare
+    files:
+      - Database__Password=.secrets/payments_owner_password
+      - Messaging__Password=.secrets/rabbitmq_provisioner_password
+  - name: payments
+    files:
+      - Database__Password=.secrets/payments_app_password
+      - Messaging__Password=.secrets/rabbitmq_payments_password
+  - name: fake-gateway-prepare
+    files: [Database__Password=.secrets/gateway_owner_password]
+  - name: fake-gateway
+    files: [Database__Password=.secrets/gateway_app_password]

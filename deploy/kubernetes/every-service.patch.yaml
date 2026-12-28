@@ -1,0 +1,76 @@
+# Vale para os quatro serviços: o que muda entre eles é só imagem, variáveis e segredos.
+
+# Na atualização, o pod novo fica pronto antes de o antigo sair.
+- op: add
+  path: /spec/strategy
+  value: { type: RollingUpdate, rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } }
+- op: add
+  path: /spec/template/spec/terminationGracePeriodSeconds
+  value: 60
+# O pod que vai sair ainda atende por 5 segundos, até o cluster parar de mandar chamadas para ele.
+- op: add
+  path: /spec/template/spec/containers/0/lifecycle
+  value: { preStop: { sleep: { seconds: 5 } } }
+
+- op: add
+  path: /spec/template/spec/securityContext
+  value: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+- op: add
+  path: /spec/template/spec/containers/0/securityContext
+  value: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+- op: add
+  path: /spec/template/spec/initContainers/0/securityContext
+  value: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+
+# As imagens são construídas aqui e carregadas no kind. Nunca vêm da internet.
+- op: add
+  path: /spec/template/spec/containers/0/imagePullPolicy
+  value: Never
+- op: add
+  path: /spec/template/spec/initContainers/0/imagePullPolicy
+  value: Never
+
+# O "prepare" cria tabelas e filas antes de cada versão. As credenciais dele não chegam ao serviço.
+- op: add
+  path: /spec/template/spec/initContainers/0/volumeMounts
+  value:
+    - { name: prepare-secrets, mountPath: /run/secrets, readOnly: true }
+    - { name: tmp, mountPath: /tmp }
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts
+  value:
+    - { name: secrets, mountPath: /run/secrets, readOnly: true }
+    - { name: tmp, mountPath: /tmp }
+- op: add
+  path: /spec/template/spec/volumes/-
+  value: { name: tmp, emptyDir: {} }
+
+# Em uso normal, um serviço ocupa cerca de 100 MB.
+- op: add
+  path: /spec/template/spec/initContainers/0/resources
+  value: { requests: { cpu: 50m, memory: 192Mi }, limits: { cpu: "1", memory: 384Mi } }
+- op: add
+  path: /spec/template/spec/containers/0/resources
+  value: { requests: { cpu: 50m, memory: 192Mi }, limits: { cpu: "1", memory: 384Mi } }
+
+# O Orders só aceita chamadas para "localhost", e sem este cabeçalho recusaria as probes.
+# Um serviço sem o RabbitMQ espera até 2 minutos antes de desistir (ADR 4). A primeira probe espera mais que isso.
+- op: add
+  path: /spec/template/spec/containers/0/startupProbe
+  value:
+    httpGet: { path: /health/live, port: 8080, httpHeaders: [{ name: Host, value: localhost }] }
+    periodSeconds: 1
+    failureThreshold: 150
+- op: add
+  path: /spec/template/spec/containers/0/livenessProbe
+  value:
+    httpGet: { path: /health/live, port: 8080, httpHeaders: [{ name: Host, value: localhost }] }
+    periodSeconds: 10
+    timeoutSeconds: 5
+# Só confere o banco: com o RabbitMQ fora, a API continua aceitando pedidos.
+- op: add
+  path: /spec/template/spec/containers/0/readinessProbe
+  value:
+    httpGet: { path: /health/ready, port: 8080, httpHeaders: [{ name: Host, value: localhost }] }
+    periodSeconds: 3
+    timeoutSeconds: 3

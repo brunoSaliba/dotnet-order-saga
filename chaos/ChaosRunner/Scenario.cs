@@ -3,8 +3,11 @@ using System.Globalization;
 
 namespace OrderSaga.ChaosRunner;
 
-/// <summary>O roteiro: com pedidos chegando, derruba o Payments e depois o RabbitMQ, religa os dois e confere tudo.</summary>
-public sealed class Scenario(ComposeEnvironment environment)
+/// <summary>
+/// O roteiro: com pedidos chegando, derruba o Payments e depois o RabbitMQ, religa os dois e confere tudo. No Kubernetes,
+/// antes disso, atualiza os três serviços. No Compose não há o que provar: ele para o serviço antigo antes de subir o novo.
+/// </summary>
+public sealed class Scenario(IEnvironment environment)
 {
     private const string Payments = "payments";
     private const string Broker = "rabbitmq";
@@ -18,20 +21,22 @@ public sealed class Scenario(ComposeEnvironment environment)
     /// <summary>Bem menos que o prazo, para nenhum pedido vencer antes de o estoque decidir a reserva.</summary>
     private static readonly TimeSpan BrokerOutage = TimeSpan.FromSeconds(20);
 
+    /// <summary>
+    /// Sobra para um pedido normal, que termina em segundos. Um que perdeu uma mensagem ainda estará aberto ou terá sido
+    /// cancelado pelo prazo, e os dois casos são apontados.
+    /// </summary>
+    private static readonly TimeSpan OrdersAfterUpdatesLimit = TimeSpan.FromSeconds(45);
+
     private static readonly TimeSpan RecoveryLimit = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// O prazo curto força cancelamentos com estorno, que com os 5 minutos normais quase não aconteceriam. A lentidão
     /// deixa cobranças em curso na hora da queda.
     /// </summary>
-    private static readonly Dictionary<string, string> Settings = new()
-    {
-        ["ORDERS_DEADLINE"] = "00:01:00",
-        ["GATEWAY_MODE"] = "Approve",
-        ["GATEWAY_LATENCY"] = "00:00:00.5",
-        ["GATEWAY_ERROR_RATE"] = "0.1",
-    };
+    private static readonly TestSettings Settings = new(
+        OrderDeadline: "00:01:00", GatewayMode: "Approve", GatewayLatency: "00:00:00.5", GatewayErrorRate: "0.1");
 
+    /// <summary>Os recriados no começo e no fim do teste.</summary>
     private static readonly string[] ConfiguredServices = ["orders", "fake-gateway"];
 
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -42,15 +47,13 @@ public sealed class Scenario(ComposeEnvironment environment)
     {
         var address = await environment.ApiAddressAsync(cancellationToken);
         using var api = new HttpClient { BaseAddress = new Uri($"http://{address}"), Timeout = TimeSpan.FromSeconds(10) };
-        // Recriar o Orders sem isto publicaria a API na porta padrão.
-        var port = new Dictionary<string, string> { ["ORDERS_PORT"] = address.Split(':')[^1] };
 
         var before = await PrepareAsync(api, cancellationToken);
         var (passed, restored) = (false, false);
         try
         {
             Say("Orders e gateway recriados com prazo de 1 minuto, resposta em 0,5 segundo e 10% de erros");
-            await environment.ConfigureAsync(new Dictionary<string, string>([.. Settings, .. port]), ConfiguredServices, cancellationToken);
+            await environment.ConfigureAsync(Settings, cancellationToken);
             if (!await WaitAsync(() => IsReadyAsync(api, cancellationToken), TimeSpan.FromMinutes(1), cancellationToken))
             {
                 throw new ChaosException("o Orders não voltou depois de recriado.");
@@ -62,14 +65,14 @@ public sealed class Scenario(ComposeEnvironment environment)
         }
         finally
         {
-            restored = await RestoreAsync(port);
+            restored = await RestoreAsync();
         }
 
         return passed && restored;
     }
 
     /// <summary>Um passo que falha não impede os outros, nem esconde o erro que interrompeu o teste.</summary>
-    private async Task<bool> RestoreAsync(Dictionary<string, string> port)
+    private async Task<bool> RestoreAsync()
     {
         Say("Devolvendo o ambiente ao normal");
         var restored = true;
@@ -77,7 +80,7 @@ public sealed class Scenario(ComposeEnvironment environment)
         [
             () => environment.StartAsync(Broker, CancellationToken.None),
             () => environment.StartAsync(Payments, CancellationToken.None),
-            () => environment.ConfigureAsync(port, ConfiguredServices, CancellationToken.None),
+            () => environment.ConfigureAsync(settings: null, CancellationToken.None),
         ])
         {
             try
@@ -86,7 +89,7 @@ public sealed class Scenario(ComposeEnvironment environment)
             }
             catch (ChaosException error)
             {
-                Console.WriteLine($"O ambiente não voltou ao normal. Rode docker compose up -d. Motivo: {error.Message}");
+                Console.WriteLine($"O ambiente não voltou ao normal. Rode: {environment.HowToRestore}. Motivo: {error.Message}");
                 restored = false;
             }
         }
@@ -98,7 +101,7 @@ public sealed class Scenario(ComposeEnvironment environment)
     {
         if (!await IsReadyAsync(api, cancellationToken))
         {
-            throw new ChaosException($"a API não responde em {api.BaseAddress}. Suba o ambiente antes: docker compose up --build");
+            throw new ChaosException($"a API não responde em {api.BaseAddress}. Suba o ambiente antes: {environment.HowToStart}");
         }
 
         if (await environment.QueryAsync("orders", "SHOW transaction_read_only", cancellationToken) is not [["on"]])
@@ -120,7 +123,7 @@ public sealed class Scenario(ComposeEnvironment environment)
         foreach (var sku in Load.Skus.Where(sku => before.Stock.GetValueOrDefault(sku) < UnitsPerRun))
         {
             throw new ChaosException(
-                $"restam {before.Stock.GetValueOrDefault(sku)} unidades de {sku}, e o teste precisa de {UnitsPerRun}. Recrie o ambiente (apaga os dados): docker compose down -v");
+                $"restam {before.Stock.GetValueOrDefault(sku)} unidades de {sku}, e o teste precisa de {UnitsPerRun}. Recrie o ambiente (apaga os dados): {environment.HowToRecreate}");
         }
 
         return before;
@@ -146,6 +149,10 @@ public sealed class Scenario(ComposeEnvironment environment)
         Say("Clientes enviando 3 pedidos por segundo");
         var sending = load.RunAsync(stopSending.Token, cancellationToken);
         await Task.Delay(TimeSpan.FromSeconds(20), cancellationToken);
+
+        var (updates, updateProblems) = environment is KubernetesEnvironment cluster
+            ? await UpdateServicesAsync(cluster, load, cancellationToken)
+            : ([], []);
 
         var interrupted = await KillPaymentsDuringChargesAsync(load, cancellationToken);
         Say($"Payments derrubado com {interrupted.Count} cobranças feitas e ainda sem resultado gravado");
@@ -186,9 +193,9 @@ public sealed class Scenario(ComposeEnvironment environment)
         var after = await Snapshot.ReadAsync(environment, _start, cancellationToken);
         // Vale a espera, e não esta leitura: os prazos dos últimos pedidos vencem agora e são tratados num instante.
         after = after with { Unprocessed = quiet ? 0 : Math.Max(1, after.Unprocessed) };
-        var result = new Result(load, before, after, interrupted, brokerReady, allEnded);
+        var result = new Result(load, updates, before, after, interrupted, brokerReady, allEnded);
         Print(result);
-        var problems = FindProblems(result);
+        List<Problem> problems = [.. updateProblems, .. FindProblems(result)];
         if (problems.Count == 0)
         {
             Console.WriteLine("\nPASSOU: nenhum pedido perdido, nenhuma cobrança em dobro, nenhum valor retido em pedido cancelado.");
@@ -198,6 +205,34 @@ public sealed class Scenario(ComposeEnvironment environment)
         await ExplainAsync(problems, cancellationToken);
 
         return false;
+    }
+
+    /// <summary>
+    /// Atualiza um serviço por vez, com pedidos chegando, e confere os pedidos antes de qualquer queda. Depois delas, um
+    /// pedido cancelado seria normal, e uma mensagem perdida aqui passaria despercebida.
+    /// </summary>
+    private async Task<(IReadOnlyList<Update> Updates, IReadOnlyList<Problem> Problems)> UpdateServicesAsync(
+        KubernetesEnvironment cluster, Load load, CancellationToken cancellationToken)
+    {
+        var updates = new List<Update>();
+        load.Phase = Phase.Updating;
+        foreach (var service in (string[])["orders", Payments, "inventory"])
+        {
+            var (accepted, failed) = (load.Accepted.Count, load.FailedAttempts);
+            var shutdown = await cluster.UpdateAsync(service, cancellationToken);
+            var update = new Update(service, load.Accepted.Count - accepted, load.FailedAttempts - failed, shutdown);
+            updates.Add(update);
+            Say($"{service} atualizado: {update.Accepted} pedidos aceitos e {update.FailedAttempts} chamadas com falha. O antigo saiu em {Seconds(shutdown.Duration)}");
+        }
+
+        load.Phase = Phase.Normal;
+        var orders = load.AcceptedDuring(Phase.Updating);
+        await WaitAsync(
+            async () => !(await Snapshot.ReadOpenOrdersAsync(environment, cancellationToken)).Overlaps(orders),
+            OrdersAfterUpdatesLimit, cancellationToken);
+        var after = await Snapshot.ReadAsync(environment, _start, cancellationToken);
+
+        return (updates, Verification.FindUpdateProblems(updates, orders, after));
     }
 
     /// <summary>
@@ -274,11 +309,13 @@ public sealed class Scenario(ComposeEnvironment environment)
     private static void Print(Result result)
     {
         var load = result.Load;
+        var updates = string.Concat(result.Updates.Select(update =>
+            $"\n| Aceitos na atualização de {update.Service}, e chamadas com falha | {update.Accepted}, {update.FailedAttempts} |"));
         Console.WriteLine($"""
 
             | Resultado | |
             |---|---|
-            | Pedidos aceitos | {load.Accepted.Count} |
+            | Pedidos aceitos | {load.Accepted.Count} |{updates}
             | Aceitos com o Payments fora do ar | {load.AcceptedDuring(Phase.PaymentsDown).Count} |
             | Aceitos com o RabbitMQ fora do ar | {load.AcceptedDuring(Phase.BrokerDown).Count} |
             | Chamadas à API que falharam | {load.FailedAttempts} |
@@ -357,7 +394,7 @@ public sealed class Scenario(ComposeEnvironment environment)
     private void Say(string message) => Console.WriteLine($"{_clock.Elapsed:mm\\:ss} {message}");
 
     private sealed record Result(
-        Load Load, Snapshot Before, Snapshot After, IReadOnlySet<Guid> Interrupted, TimeSpan BrokerReady, TimeSpan AllEnded)
+        Load Load, IReadOnlyList<Update> Updates, Snapshot Before, Snapshot After, IReadOnlySet<Guid> Interrupted, TimeSpan BrokerReady, TimeSpan AllEnded)
     {
         private readonly Dictionary<Guid, string> _statuses = After.Orders.ToDictionary(order => order.Id, order => order.Status);
 

@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: postgres }
+spec:
+  replicas: 1
+  serviceName: postgres
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: postgres
+          image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+          args:
+            - postgres
+            # O padrão escreveria no log o valor que violou uma restrição, como uma chave de idempotência repetida.
+            - -c
+            - log_error_verbosity=terse
+            # Numa atualização, cada serviço tem dois processos por alguns segundos (ConnectionBudgetTests).
+            - -c
+            - max_connections=200
+          env: [{ name: POSTGRES_PASSWORD_FILE, value: /run/secrets/postgres_password }]
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 512Mi } }
+          # Por TCP: durante a criação do banco, o servidor só atende pelo socket.
+          readinessProbe:
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }
+            periodSeconds: 3
+            timeoutSeconds: 3
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+      volumes:
+        - { name: secrets, secret: { secretName: postgres } }
+        - { name: init, configMap: { name: postgres-init } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 1Gi } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres }
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]

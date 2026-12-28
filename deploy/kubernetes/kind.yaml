@@ -1,0 +1,14 @@
+# O cluster local. As portas são outras, para o Docker Compose poder rodar ao mesmo tempo.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: order-saga
+networking:
+  apiServerAddress: 127.0.0.1
+  # A regra de rede da API e do Grafana depende desta faixa (network.yaml).
+  podSubnet: 10.244.0.0/16
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+    extraPortMappings:
+      - { containerPort: 30080, hostPort: 8081, listenAddress: 127.0.0.1 }
+      - { containerPort: 30300, hostPort: 3001, listenAddress: 127.0.0.1 }

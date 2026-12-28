@@ -2,9 +2,9 @@
 
 Pedidos de uma loja online fictícia, em três serviços .NET que conversam por RabbitMQ. O objetivo é que nenhum pedido aceito se perca e nenhum pedido seja cobrado duas vezes, mesmo quando um serviço ou o broker cai.
 
-> **Em construção.** O fluxo do pedido, o painel, o reprocessamento de mensagens e o teste de caos estão prontos. Falta o Kubernetes local. O andamento está em [Etapas](#etapas).
+Um [teste de caos](#teste-de-caos) confere isso: com pedidos chegando, ele derruba o serviço de pagamento e o RabbitMQ e depois compara os quatro bancos. Ele roda no Docker Compose e num cluster Kubernetes local, onde também atualiza os serviços sem parar de atender.
 
-**Stack:** .NET 10, ASP.NET Core, EF Core, PostgreSQL, RabbitMQ, Wolverine, Polly, OpenTelemetry, Grafana, Testcontainers, Docker Compose e GitHub Actions.
+**Stack:** .NET 10, ASP.NET Core, EF Core, PostgreSQL, RabbitMQ, Wolverine, Polly, OpenTelemetry, Grafana, Testcontainers, Docker Compose, Kubernetes (kind) e GitHub Actions.
 
 ## Arquitetura
 
@@ -153,6 +153,81 @@ Máquina: AMD Ryzen 7 5700X (16 threads), 15,6 GiB de memória para o Docker 29.
 
 O teste leva cerca de 3 minutos e meio e devolve o ambiente ao normal. Se for interrompido à força, use `docker compose up -d`. Cada execução usa uns 520 pedidos; quando o estoque não basta para mais uma, ele avisa e pede para recriar o ambiente. O CI o roda a cada PR.
 
+### No Kubernetes
+
+Com o [cluster](#kubernetes-local) no ar:
+
+```bash
+dotnet run --project chaos/ChaosRunner -c Release -- --kubernetes
+```
+
+O roteiro e as conferências são os mesmos, com uma parte a mais no começo: ele atualiza o Orders, o Payments e o Inventory, um por vez, enquanto chegam 3 pedidos por segundo. Só passa se, em cada atualização:
+
+- a API aceitou pedidos e nenhuma chamada falhou;
+- o processo antigo se encerrou sozinho, em menos de 30 segundos;
+- todos os pedidos feitos nesse período foram confirmados antes da primeira queda, menos os que não tinham estoque.
+
+Resultados de 28/12/2026, na mesma máquina, com duas execuções seguidas num cluster novo e uma terceira, em outro cluster novo, limitado a 2 CPUs:
+
+| | 1 | 2 | 2 CPUs |
+|---|---|---|---|
+| Pedidos aceitos | 698 | 713 | 728 |
+| Aceitos na atualização do Orders | 45 | 48 | 54 |
+| Aceitos na atualização do Payments | 44 | 51 | 48 |
+| Aceitos na atualização do Inventory | 49 | 55 | 46 |
+| Aceitos com o Payments fora do ar | 227 | 227 | 228 |
+| Aceitos com o RabbitMQ fora do ar | 60 | 61 | 60 |
+| **Chamadas à API que falharam** | **0** | **0** | **0** |
+| Cobranças em curso quando o Payments caiu | 5 | 5 | 5 |
+| Confirmados | 342 | 445 | 426 |
+| Cancelados com cobrança estornada | 189 | 188 | 232 |
+| Cancelados sem cobrança | 167 | 80 | 70 |
+| **Pedidos perdidos** | **0** | **0** | **0** |
+| **Cobranças em dobro** | **0** | **0** | **0** |
+| **Cancelados com valor retido** | **0** | **0** | **0** |
+| Mensagens mortas | 0 | 0 | 0 |
+| Da volta do RabbitMQ até o último pedido terminar | 71 s | 46 s | 52 s |
+
+**Por que demora mais que no Compose.** A explicação provável é o limite de 1 CPU que cada serviço tem no cluster. O Wolverine trata ao mesmo tempo tantas mensagens quantas CPUs enxerga, com um mínimo de 5: aqui são 5, e no Compose, nesta máquina, 16. Com isso, o atraso da queda levaria mais tempo para ser vencido, e mais pedidos passariam do prazo de 1 minuto do teste. O cluster não foi medido sem esse limite. A primeira execução levou uns 20 segundos a mais que as outras para isso, por um motivo que não foi identificado.
+
+**O que ele não prova:** que duas versões diferentes do código convivem. A atualização troca o processo por outro com a mesma imagem, então uma mudança incompatível de tabela ou de mensagem passaria.
+
+O teste leva cerca de 5 minutos. Se for interrompido à força, use `kubectl --context kind-order-saga apply -k deploy`.
+
+## Kubernetes local
+
+Você precisa também do [kind](https://kind.sigs.k8s.io) 0.33 e do `kubectl`, que vem com o Docker Desktop. O cluster usa outras portas, então pode ficar no ar junto com o Compose.
+
+```bash
+dotnet run --project deploy/Setup   # se a pasta deploy/.secrets ainda não existe
+docker compose build
+kind create cluster --config deploy/kubernetes/kind.yaml
+kind load docker-image --name order-saga order-saga/orders:local order-saga/inventory:local order-saga/payments:local order-saga/fake-gateway:local
+kubectl --context kind-order-saga apply -k deploy
+kubectl --context kind-order-saga -n order-saga wait --for=condition=Available deployment --all --timeout=6m
+```
+
+- API de pedidos: <http://localhost:8081/health/ready>
+- Grafana: <http://localhost:3001/d/order-saga>
+
+O `kind create cluster` muda o contexto atual do `kubectl`. Por isso os comandos daqui dizem sempre `--context kind-order-saga`.
+
+Para publicar uma mudança no código, construa a imagem, carregue-a no cluster e atualize o serviço. O pod novo fica pronto antes de o antigo sair:
+
+```bash
+docker compose build orders
+kind load docker-image --name order-saga order-saga/orders:local
+kubectl --context kind-order-saga -n order-saga rollout restart deployment/orders
+```
+
+Cada pod roda sem root e sem privilégios, com `requests` e limites. Ele só recebe conexões de quem precisa falar com ele, e uma regra impede que saia do cluster. Este script confere os manifests e tenta conexões entre os pods, com o nó e com a máquina (precisa de Python 3):
+
+```bash
+python tests/kubernetes/check_isolation.py
+```
+
+Para apagar o cluster e os dados, use `kind delete cluster --name order-saga`. Depois, escolha de novo o contexto que você usava, com `kubectl config use-context`.
+
 ## Reprocessar mensagens mortas
 
 Uma mensagem que esgota as tentativas, ou que é inválida, fica guardada por 30 dias no banco do serviço que a recebeu. O exemplo é do Inventory; para os outros serviços, troque `inventory` e `Inventory`.
@@ -206,6 +281,7 @@ python tests/compose/check_observability.py
 - [ADR 5: Cobrança em duas transações](docs/adr/0005-cobranca-em-duas-transacoes.md)
 - [ADR 6: Tentativas em camadas e circuit breaker](docs/adr/0006-tentativas-em-camadas-e-circuit-breaker.md)
 - [ADR 7: Encerrar o serviço quando o RabbitMQ volta com um consumidor pausado](docs/adr/0007-encerrar-com-consumidor-pausado.md)
+- [ADR 8: Kubernetes local com kind, Kustomize e atualização sem parada](docs/adr/0008-kubernetes-local-com-kind.md)
 
 O modelo de segurança está em [SECURITY.md](SECURITY.md).
 
@@ -216,7 +292,7 @@ O modelo de segurança está em [SECURITY.md](SECURITY.md).
 - [x] Pagamento e compensação
 - [x] Falhas e observabilidade
 - [x] Teste de caos com resultados medidos
-- [ ] Kubernetes local
+- [x] Kubernetes local
 
 ## Limitações conhecidas
 
@@ -229,7 +305,8 @@ O modelo de segurança está em [SECURITY.md](SECURITY.md).
 - Enquanto o gateway ou o estoque não responderem, um pedido em cancelamento fica em `Cancelling`. O painel muda de cor depois de 1 minuto, mas não envia alerta.
 - O reprocessamento escolhe as mensagens pelo tipo do erro, e não uma a uma.
 - Traces, métricas e logs ficam só no contêiner do Grafana e se perdem quando ele é recriado.
-- PostgreSQL e RabbitMQ têm uma única instância.
+- PostgreSQL, RabbitMQ e cada serviço têm uma única instância, também no Kubernetes. A atualização do PostgreSQL ou do RabbitMQ interrompe quem depende deles.
+- A atualização sem parada foi testada com a mesma versão do código, e não entre versões diferentes.
 
 ## Uso de IA
 
@@ -237,7 +314,7 @@ O código é escrito com agentes de IA dentro do [AI Project Template](https://g
 
 ## Summary in English
 
-Order processing for a fictional online store: three .NET 10 services connected through RabbitMQ, designed so that no accepted order is lost and no order is charged twice when a service or the broker fails. The whole order flow works: stock reservation, payment and compensation, coordinated by a saga with a deadline and retries that do not give up. It relies on a transactional outbox, idempotent consumers and a payment step that never treats an unknown result as a refusal. Calls to the payment gateway are protected by quick retries, a circuit breaker and scheduled retries. A Grafana dashboard and end-to-end traces show what is going on, and dead messages can be replayed with a documented command. A chaos test kills the payment service and the broker while orders keep arriving, then checks every order against the four databases: no order lost, no double charge, no money held on a cancelled order. The results and the command that reproduces them are above. Running on a local Kubernetes cluster is the next step.
+Order processing for a fictional online store: three .NET 10 services connected through RabbitMQ, designed so that no accepted order is lost and no order is charged twice when a service or the broker fails. The whole order flow works: stock reservation, payment and compensation, coordinated by a saga with a deadline and retries that do not give up. It relies on a transactional outbox, idempotent consumers and a payment step that never treats an unknown result as a refusal. Calls to the payment gateway are protected by quick retries, a circuit breaker and scheduled retries. A Grafana dashboard and end-to-end traces show what is going on, and dead messages can be replayed with a documented command. A chaos test kills the payment service and the broker while orders keep arriving, then checks every order against the four databases: no order lost, no double charge, no money held on a cancelled order. The same test runs on a local Kubernetes cluster (kind), where it first replaces each service through a rolling update, with orders arriving and no failed API call. Pods run without root, with probes, resource limits and network policies that a script verifies. The results and the commands that reproduce them are above.
 
 ## Licença
 
