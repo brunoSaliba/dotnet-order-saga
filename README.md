@@ -1,5 +1,7 @@
 # dotnet-order-saga
 
+*[Summary in English](#summary-in-english)*
+
 Pedidos de uma loja online fictícia, em três serviços .NET que conversam por RabbitMQ. O objetivo é que nenhum pedido aceito se perca e nenhum pedido seja cobrado duas vezes, mesmo quando um serviço ou o broker cai.
 
 Um [teste de caos](#teste-de-caos) confere isso: com pedidos chegando, ele derruba o serviço de pagamento e o RabbitMQ e depois compara os quatro bancos. Ele roda no Docker Compose e num cluster Kubernetes local, onde também atualiza os serviços sem parar de atender.
@@ -89,10 +91,6 @@ GATEWAY_LATENCY=00:00:02 GATEWAY_ERROR_RATE=0.5 docker compose up -d fake-gatewa
 ```
 
 Se uma porta estiver em uso, defina `ORDERS_PORT` ou `GRAFANA_PORT`. Para apagar tudo, inclusive os dados, use `docker compose down -v`.
-
-**Se você rodou uma versão anterior ao pagamento,** as filas e as permissões mudaram. Recrie o ambiente: `docker compose down -v`, apague a pasta `deploy/.secrets` e rode o Setup de novo.
-
-**Se você rodou a versão anterior,** basta subir de novo com `docker compose up --build`: o banco é atualizado sozinho. Entre a atualização do banco e a troca do serviço, criar pedido falha por alguns segundos; repita com a mesma chave.
 
 ## Painel e trace
 
@@ -285,15 +283,6 @@ python tests/compose/check_observability.py
 
 O modelo de segurança está em [SECURITY.md](SECURITY.md).
 
-## Etapas
-
-- [x] Base: serviços, isolamento, Compose e CI
-- [x] Pedido e estoque: API, outbox e reserva
-- [x] Pagamento e compensação
-- [x] Falhas e observabilidade
-- [x] Teste de caos com resultados medidos
-- [x] Kubernetes local
-
 ## Limitações conhecidas
 
 - A API não tem login e só atende na própria máquina.
@@ -301,6 +290,7 @@ O modelo de segurança está em [SECURITY.md](SECURITY.md).
 - Se o Orders cair de repente, os pedidos que ele não terminou de enviar esperam pouco mais de um minuto até outra instância assumir.
 - Se o broker ficar fora do ar por mais tempo que o prazo, os pedidos em andamento são cancelados.
 - Se um consumidor estiver pausado, por falha do banco ou excesso de mensagens, e o RabbitMQ cair enquanto isso, o serviço se reinicia quando o RabbitMQ volta, por causa de um defeito do Wolverine (ADR 7).
+- `DoubleOutageTests`, que derruba o banco do Payments e o RabbitMQ ao mesmo tempo, falhou uma vez no CI: 19 de 150 cobranças não terminaram em 3 minutos. A causa ainda não foi investigada. A proteção do ADR 7 pode não cobrir todos os casos.
 - Depois de uma queda do Payments maior que o prazo, os pedidos vencidos são cobrados e estornados em seguida, porque a cobrança está na frente do cancelamento na fila. Nada fica retido, mas o cliente veria os dois lançamentos.
 - Enquanto o gateway ou o estoque não responderem, um pedido em cancelamento fica em `Cancelling`. O painel muda de cor depois de 1 minuto, mas não envia alerta.
 - O reprocessamento escolhe as mensagens pelo tipo do erro, e não uma a uma.
@@ -312,9 +302,11 @@ O modelo de segurança está em [SECURITY.md](SECURITY.md).
 
 O código é escrito com agentes de IA dentro do [AI Project Template](https://github.com/brunoSaliba/ai-project-template): plano com critérios de aceite e threat model, aprovação humana antes do código, revisão independente e merge humano. Os planos e as revisões ficam em `.tasks/`.
 
+Vêm do template, e não deste projeto: `.ai/`, `tools/`, `AGENTS.md`, `CHANGELOG.md`, `VERSION` e os arquivos soltos de `docs/`. Os ADRs em `docs/adr/` são daqui.
+
 ## Summary in English
 
-Order processing for a fictional online store: three .NET 10 services connected through RabbitMQ, designed so that no accepted order is lost and no order is charged twice when a service or the broker fails. The whole order flow works: stock reservation, payment and compensation, coordinated by a saga with a deadline and retries that do not give up. It relies on a transactional outbox, idempotent consumers and a payment step that never treats an unknown result as a refusal. Calls to the payment gateway are protected by quick retries, a circuit breaker and scheduled retries. A Grafana dashboard and end-to-end traces show what is going on, and dead messages can be replayed with a documented command. A chaos test kills the payment service and the broker while orders keep arriving, then checks every order against the four databases: no order lost, no double charge, no money held on a cancelled order. The same test runs on a local Kubernetes cluster (kind), where it first replaces each service through a rolling update, with orders arriving and no failed API call. Pods run without root, with probes, resource limits and network policies that a script verifies. The results and the commands that reproduce them are above.
+Order processing for a fictional online store: three .NET 10 services connected through RabbitMQ, designed so that no accepted order is lost and no order is charged twice when a service or the broker fails. The whole order flow works: stock reservation, payment and compensation, coordinated by a saga with a deadline and retries that do not give up. It relies on a transactional outbox, idempotent consumers and a payment step that never treats an unknown result as a refusal. Calls to the payment gateway are protected by quick retries, a circuit breaker and scheduled retries. A Grafana dashboard and end-to-end traces show what is going on, and dead messages can be replayed with a documented command. A chaos test kills the payment service and the broker while orders keep arriving, then checks every order against the four databases: in the measured runs, no order was lost, none was charged twice and no money was held on a cancelled order. The same test runs on a local Kubernetes cluster (kind), where it first replaces each service through a rolling update, with orders arriving and no failed API call. Pods run without root, with probes, resource limits and network policies that a script verifies. The results and the commands that reproduce them are above.
 
 ## Licença
 
