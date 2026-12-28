@@ -39,6 +39,13 @@
 - Reprocessar é `storage replay -t <tipo do erro>` no contêiner do serviço. O procedimento está no README.
 - Os testes rodam cada serviço da própria pasta de build: a linha de comando do Wolverine carrega todas as DLLs da pasta.
 
+## Quedas
+
+- `ListenerWatchdog` encerra o serviço quando o RabbitMQ volta com um consumidor pausado, por um defeito do Wolverine 7.4.3 (ADR 7). Ao atualizar o Wolverine, tirar a proteção e rodar `DoubleOutageTests` diz se ela ainda é necessária.
+- `DatabaseExtensions.MaxConnectionsPerPool` limita as conexões. Cada serviço com Wolverine tem dois pools e uma conexão de liderança. `ConnectionBudgetTests` faz a conta para uma cópia de cada serviço; com réplicas, é preciso refazê-la.
+- `chaos/ChaosRunner` derruba o Payments e o RabbitMQ no Compose e confere cada pedido nos quatro bancos. `Verification` é uma função pura, com um teste para cada defeito que ela aponta. `ComposeEnvironment` é a única parte que conhece o Docker.
+- `ORDERS_DEADLINE` e `TELEMETRY_LOGS` são variáveis do Compose para o teste de caos e para o CI.
+
 ## Criar uma migration
 
 O `dotnet ef` executa o `Program.cs`, que exige configuração. Os valores só precisam existir:

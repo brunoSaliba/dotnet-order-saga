@@ -25,7 +25,7 @@ Este projeto roda só na máquina local, com dados fictícios. Publicá-lo na in
 9. Um resultado desconhecido do gateway nunca confirma nem recusa um pagamento.
 10. Um serviço não responde no lugar de outro, nem com uma mensagem reprocessada.
 
-Os testes de integração cobrem os invariantes 1 a 4 e 6 a 10 e, do 5, a senha do banco e a chave de idempotência em log de falha. No CI, um script cria três pedidos no ambiente do Compose, dois deles com falha, e confere que as senhas dos serviços e as chaves desses pedidos não estão em nenhum log guardado pelo Grafana nem nos traces dos três. O gitleaks procura segredos no Git.
+Os testes de integração cobrem os invariantes 1 a 4 e 6 a 10 e, do 5, a senha do banco e a chave de idempotência em log de falha. No CI, um script cria três pedidos no ambiente do Compose, dois deles com falha, e confere que as senhas dos serviços e as chaves desses pedidos não estão em nenhum log guardado pelo Grafana nem nos traces dos três. O teste de caos confere os invariantes 7 e 8 com o sistema inteiro, derrubando o Payments e o RabbitMQ. O gitleaks procura segredos no Git.
 
 ## Segredos
 
@@ -39,10 +39,12 @@ Os testes de integração cobrem os invariantes 1 a 4 e 6 a 10 e, do 5, a senha 
 
 - Quem tem acesso à máquina local pode usar a API e o Grafana, e consultar qualquer pedido cujo id conheça.
 - Sem login, a chave de idempotência vale para todos os clientes: quem repetir a chave e o conteúdo de outra pessoa recebe o pedido dela.
-- Não há limite de requisições.
+- Não há limite de requisições. Se a conexão com o RabbitMQ cair e voltar enquanto um consumidor está pausado, por falha do banco ou por excesso de mensagens, o serviço se reinicia (ADR 7). Uma carga muito alta pode provocar as duas coisas. A pausa por excesso não foi testada.
+- O teste de caos usa o Docker e lê os bancos como administrador local, em modo somente leitura, e conta as mensagens das filas. Se `DOCKER_HOST` ou `DOCKER_CONTEXT` apontarem para outra máquina, ele roda lá, e só atinge um projeto chamado `order-saga`.
 - Mensagens mortas guardam o conteúdo original no banco do serviço, por 30 dias.
 - Um serviço comprometido ainda pode mentir no que é decisão dele: o Payments pode dizer que cobrou sem ter cobrado, que recusou tendo cobrado, ou que devolveu o valor sem ter devolvido, e o Orders pode mandar cobrar qualquer valor.
 - Um serviço comprometido pode encher as filas e as tabelas de mensagens de quem o escuta: não há limite de volume.
+- O limite de conexões com o PostgreSQL fica em cada serviço, e não no banco. Um serviço comprometido pode esgotá-las e parar os outros.
 - O gateway não autentica quem chama; a proteção é a rede. Um gateway real exigiria credencial.
 - Com o gateway fora do ar, os cancelamentos não confirmados acumulam mensagens mortas, até uma a cada 5 minutos por pedido.
 - Uma cobrança sem resposta é tentada a cada 30 segundos, sem limite, até o Orders cancelar o pedido.

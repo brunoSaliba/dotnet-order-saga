@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "checkpoint": "001-checkpoint",
+  "task_id": "FEAT-004",
+  "created_at": "2026-12-27T22:06:15+00:00",
+  "agent": "claude-code",
+  "phase": "implementation",
+  "current_unit": "Task 3: ChaosRunner escrito; medicoes finais suspensas por defeitos em src/, fora do escopo aprovado",
+  "next_action": "Decisao humana: BUGFIX separado em src/ServiceDefaults antes da FEAT-004, ou reabrir o Plan Gate com src/ no escopo. Depois: medicoes finais, documentos, revisoes",
+  "summary": null,
+  "completed": [
+    "Diagnostico de logs (contagens do coletor, provado com o Loki suspenso); ChaosRunner; Verification; testes unitarios (26 passam); ORDERS_DEADLINE; passo no CI"
+  ],
+  "in_progress": [],
+  "decisions": [],
+  "known_issues": [
+    "Defeito 1: sem limite de pool, os servicos passam das 100 conexoes do PostgreSQL ao recuperar o atraso. Cada servico Wolverine abre mais de um pool (Orders chegou a 17 com limite 12); fazer a conta antes de escolher o numero",
+    "Defeito 2, independente do 1: banco inacessivel ao Payments por 30 s e RabbitMQ caindo no meio deixam consumidores antigos vivos (4 em vez de 1) com mensagens sem ack; 96 pedidos parados em AwaitingPayment, reproduzido com o limite aplicado. So o banco fora nao prende. O broker recusa a devolucao pela exchange amq.default; se isso e a causa ainda nao foi isolado. Nao conceder essa permissao sem decisao humana",
+    "main: o job do Loki falhou tambem na repeticao, com a mesma mensagem. Causa desconhecida; o diagnostico novo so roda em commit novo"
+  ],
+  "verification": [
+    "Codigo atual, ambiente novo: execucao 1 falhou (PostgreSQL sem conexoes; payments.commands com 160 mensagens sem ack e 5 consumidores; so voltou ao reiniciar o Payments). Execucao 2 passou, mas com 719 recusas de conexao. Copia com MaxPoolSize=12: 1 execucao passou, 0 recusas, pico de 69 conexoes"
+  ],
+  "workflow_snapshot": {
+    "gates": {
+      "definition": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      },
+      "plan": {
+        "status": "approved",
+        "approved_by": "Bruno Saliba",
+        "approved_at": "2026-12-27T21:19:48+00:00"
+      },
+      "security": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      },
+      "production": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      }
+    },
+    "status": {
+      "product": "not_required",
+      "specification": "not_required",
+      "architecture": "not_required",
+      "artifact_review": "not_required",
+      "threat_model": "completed",
+      "planning": "completed",
+      "implementation": "pending",
+      "testing": "pending",
+      "verification": "not_required",
+      "code_review": "pending",
+      "security_review": "pending",
+      "retrospective": "not_required",
+      "production_plan": "not_required",
+      "production_verification": "not_required"
+    },
+    "repo_write_scope": [
+      "chaos/",
+      "tests/",
+      "docs/",
+      ".memory-bank/",
+      "README.md",
+      "SECURITY.md",
+      "docker-compose.yml",
+      "OrderSaga.slnx",
+      ".github/workflows/ci.yml"
+    ],
+    "external_actions_allowed": [
+      {
+        "plugin": "GitHub",
+        "action": "create_or_update_pr",
+        "effect": "EXTERNAL_WRITE",
+        "target": "brunoSaliba/dotnet-order-saga",
+        "purpose": "Abrir e atualizar o PR da tarefa"
+      },
+      {
+        "plugin": "GitHub",
+        "action": "rerun_failed_jobs",
+        "effect": "EXTERNAL_WRITE",
+        "target": "brunoSaliba/dotnet-order-saga",
+        "purpose": "Rodar de novo jobs que falharam no CI"
+      }
+    ],
+    "blocked": false,
+    "block_reason": null
+  },
+  "git": {
+    "git_available": true,
+    "branch": "feature/FEAT-004-chaos-test",
+    "head": "5c04fe62a22b11a77fc5902aa16afb7bb484943c",
+    "working_tree": "dirty",
+    "changed_files": [
+      ".github/workflows/ci.yml",
+      ".tasks/FEAT-004-chaos-test/plan.md",
+      ".tasks/FEAT-004-chaos-test/review.md",
+      "OrderSaga.slnx",
+      "chaos/ChaosRunner/ChaosException.cs",
+      "chaos/ChaosRunner/ChaosRunner.csproj",
+      "chaos/ChaosRunner/ComposeEnvironment.cs",
+      "chaos/ChaosRunner/Load.cs",
+      "chaos/ChaosRunner/Program.cs",
+      "chaos/ChaosRunner/Scenario.cs",
+      "chaos/ChaosRunner/Snapshot.cs",
+      "chaos/ChaosRunner/Verification.cs",
+      "chaos/ChaosRunner/packages.lock.json",
+      "docker-compose.yml",
+      "tests/UnitTests/ChaosVerificationTests.cs",
+      "tests/UnitTests/ComposeEnvironmentTests.cs",
+      "tests/UnitTests/UnitTests.csproj",
+      "tests/UnitTests/packages.lock.json",
+      "tests/compose/check_observability.py"
+    ],
+    "untracked_files": [
+      ".tasks/FEAT-004-chaos-test/plan.md",
+      ".tasks/FEAT-004-chaos-test/review.md",
+      "chaos/ChaosRunner/ChaosException.cs",
+      "chaos/ChaosRunner/ChaosRunner.csproj",
+      "chaos/ChaosRunner/ComposeEnvironment.cs",
+      "chaos/ChaosRunner/Load.cs",
+      "chaos/ChaosRunner/Program.cs",
+      "chaos/ChaosRunner/Scenario.cs",
+      "chaos/ChaosRunner/Snapshot.cs",
+      "chaos/ChaosRunner/Verification.cs",
+      "chaos/ChaosRunner/packages.lock.json",
+      "tests/UnitTests/ChaosVerificationTests.cs",
+      "tests/UnitTests/ComposeEnvironmentTests.cs"
+    ],
+    "working_tree_fingerprint": "f8b58e75afc980c79e921ebea68d6510763820fa644c74217d8fa2fa4b9ed8f6"
+  }
+}

@@ -2,7 +2,7 @@
 
 Pedidos de uma loja online fictícia, em três serviços .NET que conversam por RabbitMQ. O objetivo é que nenhum pedido aceito se perca e nenhum pedido seja cobrado duas vezes, mesmo quando um serviço ou o broker cai.
 
-> **Em construção.** O fluxo do pedido, o painel e o reprocessamento de mensagens estão prontos. Faltam o teste de caos e o Kubernetes local. O andamento está em [Etapas](#etapas).
+> **Em construção.** O fluxo do pedido, o painel, o reprocessamento de mensagens e o teste de caos estão prontos. Falta o Kubernetes local. O andamento está em [Etapas](#etapas).
 
 **Stack:** .NET 10, ASP.NET Core, EF Core, PostgreSQL, RabbitMQ, Wolverine, Polly, OpenTelemetry, Grafana, Testcontainers, Docker Compose e GitHub Actions.
 
@@ -104,6 +104,55 @@ A subida no meio da imagem é um teste em que o gateway respondeu só erro por 4
 
 Cada pedido tem um único trace, do `POST /orders` até a última mensagem, passando pelos três serviços. Para vê-lo, abra **Explore** no Grafana, escolha **Tempo** e procure por `POST /orders`.
 
+## Teste de caos
+
+Com o ambiente no ar, um comando derruba partes do sistema enquanto chegam 3 pedidos por segundo, e depois confere cada pedido nos quatro bancos:
+
+```bash
+dotnet run --project chaos/ChaosRunner -c Release
+```
+
+1. Mata o Payments (`docker kill`) no meio de cobranças, algumas já feitas no gateway e ainda sem resultado gravado.
+2. Religa o Payments depois de 75 segundos.
+3. Mata o RabbitMQ por 20 segundos. A API continua aceitando pedidos.
+4. Religa o RabbitMQ, espera todos os pedidos terminarem e confere.
+
+Durante o teste, o gateway cobra e responde erro em 10% das chamadas. Ele passa se:
+
+- todo pedido aceito existe e terminou, e nenhum a mais foi criado;
+- todo pedido confirmado tem uma única cobrança, com o valor certo, e o estoque reservado;
+- todo pedido cancelado tem saldo zero no gateway e o estoque devolvido;
+- nenhuma cobrança ficou sem pedido, nenhuma mensagem morreu nem ficou parada nas filas ou nos bancos, e o estoque fecha;
+- o PostgreSQL não recusou conexões, e nenhum serviço se encerrou sozinho.
+
+Resultados de 28/12/2026, com duas execuções seguidas num ambiente novo e uma terceira, em outro ambiente novo, com os contêineres limitados a 2 CPUs:
+
+| | 1 | 2 | 2 CPUs |
+|---|---|---|---|
+| Pedidos aceitos | 528 | 528 | 529 |
+| Aceitos com o Payments fora do ar | 228 | 228 | 228 |
+| Aceitos com o RabbitMQ fora do ar | 60 | 60 | 60 |
+| Chamadas à API que falharam | 0 | 0 | 0 |
+| Cobranças em curso quando o Payments caiu | 16 | 16 | 8 |
+| Confirmados | 407 | 409 | 276 |
+| Cancelados com cobrança estornada | 73 | 68 | 230 |
+| Cancelados sem cobrança | 48 | 51 | 23 |
+| **Pedidos perdidos** | **0** | **0** | **0** |
+| **Cobranças em dobro** | **0** | **0** | **0** |
+| **Cancelados com valor retido** | **0** | **0** | **0** |
+| Mensagens mortas | 0 | 0 | 0 |
+| Da volta do RabbitMQ até o último pedido terminar | 21 s | 21 s | 50 s |
+
+Máquina: AMD Ryzen 7 5700X (16 threads), 15,6 GiB de memória para o Docker 29.6.2, Windows 11. Os pedidos chegam por 20 segundos depois da volta do RabbitMQ, então 21 segundos é quase o mínimo possível.
+
+**Os cancelados vêm do teste, e não do uso normal.** O prazo do pedido cai de 5 minutos para 1, para que a queda do Payments seja maior que ele. É isso que obriga o sistema a estornar.
+
+**O que ele não prova:** que um pedido cobrado durante a queda do Payments seja confirmado depois, porque com esse prazo ele vence antes. Disso cuida `PaymentsCrashTests`. Ele também não derruba o PostgreSQL nem dois componentes ao mesmo tempo; a queda do banco junto com a do RabbitMQ está em `DoubleOutageTests`.
+
+**O que ele encontrou.** As primeiras execuções acharam dois defeitos: ao recuperar o atraso, os serviços esgotavam as conexões do PostgreSQL, e o Payments podia prender mensagens até ser reiniciado. O primeiro foi corrigido com um limite de 10 conexões por pool, e o segundo, com o reinício descrito no ADR 7. Os números acima são de depois da correção.
+
+O teste leva cerca de 3 minutos e meio e devolve o ambiente ao normal. Se for interrompido à força, use `docker compose up -d`. Cada execução usa uns 520 pedidos; quando o estoque não basta para mais uma, ele avisa e pede para recriar o ambiente. O CI o roda a cada PR.
+
 ## Reprocessar mensagens mortas
 
 Uma mensagem que esgota as tentativas, ou que é inválida, fica guardada por 30 dias no banco do serviço que a recebeu. O exemplo é do Inventory; para os outros serviços, troque `inventory` e `Inventory`.
@@ -156,6 +205,7 @@ python tests/compose/check_observability.py
 - [ADR 4: O Orders depende do broker para iniciar](docs/adr/0004-orders-depende-do-broker-para-iniciar.md)
 - [ADR 5: Cobrança em duas transações](docs/adr/0005-cobranca-em-duas-transacoes.md)
 - [ADR 6: Tentativas em camadas e circuit breaker](docs/adr/0006-tentativas-em-camadas-e-circuit-breaker.md)
+- [ADR 7: Encerrar o serviço quando o RabbitMQ volta com um consumidor pausado](docs/adr/0007-encerrar-com-consumidor-pausado.md)
 
 O modelo de segurança está em [SECURITY.md](SECURITY.md).
 
@@ -165,7 +215,7 @@ O modelo de segurança está em [SECURITY.md](SECURITY.md).
 - [x] Pedido e estoque: API, outbox e reserva
 - [x] Pagamento e compensação
 - [x] Falhas e observabilidade
-- [ ] Teste de caos com resultados medidos
+- [x] Teste de caos com resultados medidos
 - [ ] Kubernetes local
 
 ## Limitações conhecidas
@@ -174,6 +224,8 @@ O modelo de segurança está em [SECURITY.md](SECURITY.md).
 - Um serviço que inicia com o RabbitMQ fora do ar espera por ele antes de atender. Depois de iniciado, segue funcionando se o broker cair.
 - Se o Orders cair de repente, os pedidos que ele não terminou de enviar esperam pouco mais de um minuto até outra instância assumir.
 - Se o broker ficar fora do ar por mais tempo que o prazo, os pedidos em andamento são cancelados.
+- Se um consumidor estiver pausado, por falha do banco ou excesso de mensagens, e o RabbitMQ cair enquanto isso, o serviço se reinicia quando o RabbitMQ volta, por causa de um defeito do Wolverine (ADR 7).
+- Depois de uma queda do Payments maior que o prazo, os pedidos vencidos são cobrados e estornados em seguida, porque a cobrança está na frente do cancelamento na fila. Nada fica retido, mas o cliente veria os dois lançamentos.
 - Enquanto o gateway ou o estoque não responderem, um pedido em cancelamento fica em `Cancelling`. O painel muda de cor depois de 1 minuto, mas não envia alerta.
 - O reprocessamento escolhe as mensagens pelo tipo do erro, e não uma a uma.
 - Traces, métricas e logs ficam só no contêiner do Grafana e se perdem quando ele é recriado.
@@ -185,7 +237,7 @@ O código é escrito com agentes de IA dentro do [AI Project Template](https://g
 
 ## Summary in English
 
-Order processing for a fictional online store: three .NET 10 services connected through RabbitMQ, designed so that no accepted order is lost and no order is charged twice when a service or the broker fails. The whole order flow works: stock reservation, payment and compensation, coordinated by a saga with a deadline and retries that do not give up. It relies on a transactional outbox, idempotent consumers and a payment step that never treats an unknown result as a refusal. Calls to the payment gateway are protected by quick retries, a circuit breaker and scheduled retries. A Grafana dashboard and end-to-end traces show what is going on, and dead messages can be replayed with a documented command. A measured chaos test is still being built.
+Order processing for a fictional online store: three .NET 10 services connected through RabbitMQ, designed so that no accepted order is lost and no order is charged twice when a service or the broker fails. The whole order flow works: stock reservation, payment and compensation, coordinated by a saga with a deadline and retries that do not give up. It relies on a transactional outbox, idempotent consumers and a payment step that never treats an unknown result as a refusal. Calls to the payment gateway are protected by quick retries, a circuit breaker and scheduled retries. A Grafana dashboard and end-to-end traces show what is going on, and dead messages can be replayed with a documented command. A chaos test kills the payment service and the broker while orders keep arriving, then checks every order against the four databases: no order lost, no double charge, no money held on a cancelled order. The results and the command that reproduces them are above. Running on a local Kubernetes cluster is the next step.
 
 ## Licença
 

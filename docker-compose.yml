@@ -79,6 +79,13 @@ services:
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     mem_limit: 1536m
+    environment:
+      # O registro interno do Loki e do coletor. O CI o liga para explicar um log que não chegou.
+      ENABLE_LOGS_LOKI: ${TELEMETRY_LOGS:-false}
+      ENABLE_LOGS_OTELCOL: ${TELEMETRY_LOGS:-false}
+      # Com o disco acima deste uso, o Loki recusa todo log e responde "Ingester is shutting down".
+      # O padrão, 90%, é comum na máquina do CI. Os logs daqui ocupam poucos megabytes.
+      LOKI_EXTRA_ARGS: -ingester.wal-disk-full-threshold=0.98
     ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
     volumes:
       - ./deploy/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/order-saga.yaml:ro
@@ -120,6 +127,8 @@ services:
       Database__Username: orders_app
       Messaging__Host: rabbitmq
       Messaging__Username: orders
+      # Quanto um pedido pode demorar antes de ser cancelado. O teste de caos usa menos.
+      Orders__Deadline: ${ORDERS_DEADLINE:-00:05:00}
       <<: *telemetry
     secrets:
       - source: orders_app_password

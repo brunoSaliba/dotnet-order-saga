@@ -883,6 +883,9 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
+      "OrderSaga.ChaosRunner": {
+        "type": "Project"
+      },
       "OrderSaga.Contracts": {
         "type": "Project"
       },

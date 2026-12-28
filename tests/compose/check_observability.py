@@ -5,6 +5,7 @@ painel faz. Uso: python tests/compose/check_observability.py
 """
 
 import base64
+import collections
 import json
 import math
 import os
@@ -45,8 +46,8 @@ def sql(database, statement):
     return compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-tAc", statement)
 
 
-def wait(what, condition, seconds=60):
-    """Repete até a condição valer. Ela devolve None, ou o que ainda falta."""
+def wait(what, condition, seconds=60, explain=None):
+    """Repete até a condição valer. Ela devolve None, ou o que ainda falta. Se nunca valer, explain ajuda a achar a causa."""
     deadline = time.monotonic() + seconds
     while True:
         try:
@@ -58,7 +59,7 @@ def wait(what, condition, seconds=60):
             print(f"ok: {what}")
             return
         if time.monotonic() > deadline:
-            sys.exit(f"FALHOU: {what}: {missing}")
+            sys.exit(f"FALHOU: {what}: {missing}{f'; {explain()}' if explain else ''}")
         time.sleep(1)
 
 
@@ -178,6 +179,18 @@ def leaked(orders):
     return sorted(name for name, value in forbidden.items() if value in telemetry)
 
 
+def collector_counts():
+    """Quantos logs o coletor recebeu, entregou e perdeu. Diz em que ponto do caminho eles pararam."""
+    names = "otelcol_(receiver_(accepted|refused)|exporter_(sent|send_failed|enqueue_failed))_log_records.*"
+    try:
+        counts = collections.Counter()
+        for labels, value in query(f'{{__name__=~"{names}"}}'):
+            counts[labels["__name__"]] += int(value)
+    except (OSError, ValueError) as error:
+        return f"o Prometheus também não responde: {error}"
+    return f"coletor: {dict(counts)}"
+
+
 def failure_was_logged(order):
     """Sem isto, a ausência dos segredos não provaria nada: os logs poderiam só não ter chegado."""
     services = {json.loads(stream).get("service_name") for _, stream, _ in all_logs()}
@@ -213,7 +226,7 @@ def main():
     wait("o trace continua inteiro depois do reprocessamento (A10)", second.trace_is_whole)
     wait("todas as consultas do painel funcionam, e cada gráfico tem números (A11)", lambda: panels_without_numbers(start), seconds=120)
 
-    wait("os logs dos três serviços e o erro da reserva chegaram ao Loki", lambda: failure_was_logged(second))
+    wait("os logs dos três serviços e o erro da reserva chegaram ao Loki", lambda: failure_was_logged(second), explain=collector_counts)
     names = leaked([first, second, third])
     if names:
         sys.exit(f"FALHOU: a telemetria contém {names}")
