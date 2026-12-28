@@ -8,6 +8,12 @@ namespace OrderSaga.ServiceDefaults;
 
 public static class DatabaseExtensions
 {
+    /// <summary>
+    /// O padrão do Npgsql é 100, tudo o que o PostgreSQL aceita, e cada serviço que usa o Wolverine tem dois pools. Ao
+    /// recuperar um atraso, eles esgotariam as conexões uns dos outros.
+    /// </summary>
+    public const int MaxConnectionsPerPool = 10;
+
     /// <summary>Registra o contexto do serviço e a verificação de saúde do banco.</summary>
     public static WebApplicationBuilder AddServiceDatabase<TContext>(this WebApplicationBuilder builder)
         where TContext : DbContext
@@ -34,6 +40,7 @@ public static class DatabaseExtensions
             Username = database["Username"],
             Password = database["Password"],
             Timeout = 5,
+            MaxPoolSize = MaxConnectionsPerPool,
             // A imagem não tem Kerberos, e a tentativa de carregá-lo sujaria o log.
             GssEncryptionMode = GssEncryptionMode.Disable,
             // Sem isto, erros do Npgsql poderiam expor a senha pela connection string.

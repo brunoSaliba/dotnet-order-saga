@@ -26,7 +26,7 @@ jobs:
   build-test:
     name: Build e testes
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +45,9 @@ jobs:
     name: Imagens e Compose
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # Vale para todo docker compose deste job: o registro do Loki e do coletor aparece nos logs em caso de falha.
+      TELEMETRY_LOGS: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,10 +100,6 @@ jobs:
           timeout 60 sh -c "until docker compose logs --since 30s fake-gateway | grep -q 'Application started'; do sleep 1; done"
           python3 tests/compose/check_observability.py
 
-      - name: Logs em caso de falha
-        if: failure()
-        run: docker compose logs --no-color --tail 100
-
       - name: Vulnerabilidades nas imagens
         run: |
           mkdir -p "$RUNNER_TEMP/images"
@@ -111,6 +110,17 @@ jobs:
               --db-repository mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db \
               --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
           done
+
+      - name: Derruba o Payments e o RabbitMQ e confere cada pedido
+        # Menos que o limite do job: se ele estourasse, os logs abaixo não apareceriam.
+        timeout-minutes: 12
+        run: dotnet run --project chaos/ChaosRunner -c Release
+
+      - name: Logs em caso de falha
+        if: failure()
+        run: |
+          docker compose logs --no-color --tail 100 orders inventory payments fake-gateway postgres rabbitmq
+          docker compose logs --no-color --tail 1000 grafana
 
   secrets:
     name: Segredos no histórico

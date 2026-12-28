@@ -21,7 +21,8 @@ public static class ServiceCommands
             case []:
             case [['-', '-', ..], ..]:
                 await app.RunAsync();
-                return 0;
+                // Diferente de zero se o ListenerWatchdog encerrou o serviço.
+                return Environment.ExitCode;
             case ["prepare"]:
                 await app.PrepareAsync<TContext>();
                 return 0;

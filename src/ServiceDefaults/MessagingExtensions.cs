@@ -30,6 +30,7 @@ public static class MessagingExtensions
     {
         builder.AddServiceDatabase<TContext>();
         builder.Services.AddHostedService<DeadLetterMetrics<TContext>>();
+        builder.Services.AddHostedService<ListenerWatchdog>();
 
         var connectionString = builder.Configuration.GetDatabaseConnectionString();
         var broker = builder.Configuration.GetRequiredSection("Messaging");

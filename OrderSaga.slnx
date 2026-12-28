@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/chaos/">
+    <Project Path="chaos/ChaosRunner/ChaosRunner.csproj" />
+  </Folder>
   <Folder Name="/deploy/">
     <Project Path="deploy/Setup/Setup.csproj" />
   </Folder>

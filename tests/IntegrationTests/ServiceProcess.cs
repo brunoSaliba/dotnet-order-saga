@@ -8,6 +8,10 @@ namespace OrderSaga.IntegrationTests;
 /// <summary>Um serviço rodando como processo separado, igual ao contêiner, com a saída capturada.</summary>
 internal sealed class ServiceProcess : IAsyncDisposable
 {
+    // Cada execução simultânea dos testes usa um bloco de 100 portas. O resto por 97 separa ids vizinhos.
+    // Sem isso, no Windows, um serviço e um contêiner poderiam dividir a mesma porta sem erro.
+    private static int _lastPort = 20_000 + (Environment.ProcessId % 97 * 100);
+
     private readonly Process _process;
     private readonly ConcurrentQueue<string> _output = new();
 
@@ -46,6 +50,31 @@ internal sealed class ServiceProcess : IAsyncDisposable
     public HttpClient Client { get; }
 
     public string Output => string.Join(Environment.NewLine, _output);
+
+    public bool HasExited => _process.HasExited;
+
+    public int ExitCode => _process.ExitCode;
+
+    /// <returns>Se o processo terminou dentro do limite.</returns>
+    public async Task<bool> WaitForExitAsync(TimeSpan limit)
+    {
+        for (var clock = Stopwatch.StartNew(); !HasExited && clock.Elapsed < limit;)
+        {
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+        }
+
+        return HasExited;
+    }
+
+    public int OutputLines => _output.Count;
+
+    /// <summary>Espera um texto na saída.</summary>
+    /// <param name="after">Ignora as primeiras linhas, até este número.</param>
+    /// <param name="orExit">Aceita também o fim do processo.</param>
+    public Task WaitForOutputAsync(string text, int after = 0, bool orExit = false) => Eventually.TrueAsync(
+        () => Task.FromResult((orExit && HasExited) || _output.Skip(after).Any(line => line.Contains(text, StringComparison.Ordinal))),
+        () => $"O serviço não escreveu '{text}'.",
+        TimeSpan.FromMinutes(2));
 
     /// <summary>Executa um comando do serviço até o fim e falha se ele falhar.</summary>
     public static async Task RunCommandAsync(string service, IReadOnlyDictionary<string, string> settings, params string[] command)
@@ -121,10 +150,26 @@ internal sealed class ServiceProcess : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Uma porta que nenhum outro teste recebe. Fica abaixo da faixa de onde o sistema e o Docker tiram as portas
+    /// aleatórias; ali, outra conexão poderia pegá-la antes do uso ou enquanto um contêiner está parado.
+    /// </summary>
     public static int FreePort()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        while (true)
+        {
+            var port = Interlocked.Increment(ref _lastPort);
+            try
+            {
+                using var listener = new TcpListener(IPAddress.Any, port);
+                listener.Start();
+
+                return port;
+            }
+            catch (SocketException)
+            {
+                // Em uso por outro programa: tenta a próxima.
+            }
+        }
     }
 }
