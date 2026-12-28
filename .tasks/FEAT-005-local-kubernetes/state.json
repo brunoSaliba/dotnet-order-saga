@@ -1,0 +1,100 @@
+{
+  "schema_version": 4,
+  "id": "FEAT-005",
+  "title": "Local Kubernetes",
+  "track": "FEATURE",
+  "complexity": 3,
+  "phase": "implementation",
+  "blocked": false,
+  "block_reason": null,
+  "security": {
+    "risk": "medium",
+    "security_sensitive": true,
+    "threat_model_required": true,
+    "security_review_required": true
+  },
+  "effects": {
+    "repo_write": true,
+    "external_write": true,
+    "production_change": false,
+    "destructive": false,
+    "security_sensitive": true
+  },
+  "gates": {
+    "definition": {
+      "status": "not_required",
+      "approved_by": null,
+      "approved_at": null
+    },
+    "plan": {
+      "status": "approved",
+      "approved_by": "Bruno Saliba",
+      "approved_at": "2026-12-28T14:02:25+00:00"
+    },
+    "security": {
+      "status": "not_required",
+      "approved_by": null,
+      "approved_at": null
+    },
+    "production": {
+      "status": "not_required",
+      "approved_by": null,
+      "approved_at": null
+    }
+  },
+  "repo_write_scope": [
+    "deploy/",
+    "chaos/",
+    "tests/",
+    "docs/",
+    ".memory-bank/",
+    "README.md",
+    "SECURITY.md",
+    ".github/workflows/ci.yml"
+  ],
+  "external_actions": {
+    "allowed": [
+      {
+        "plugin": "GitHub",
+        "action": "create_or_update_pr",
+        "effect": "EXTERNAL_WRITE",
+        "target": "brunoSaliba/dotnet-order-saga",
+        "purpose": "Abrir e atualizar o PR da tarefa"
+      },
+      {
+        "plugin": "GitHub",
+        "action": "rerun_failed_jobs",
+        "effect": "EXTERNAL_WRITE",
+        "target": "brunoSaliba/dotnet-order-saga",
+        "purpose": "Rodar de novo jobs que falharam no CI"
+      }
+    ],
+    "evidence": []
+  },
+  "continuity": {
+    "last_agent": "Claude Code",
+    "current_unit": "Etapa 5 pronta para o PR",
+    "next_action": "Commit, push e PR, quando o usuário pedir; medir o job Kubernetes no CI",
+    "last_checkpoint": "001-checkpoint.json",
+    "last_checkpoint_at": "2026-12-28T15:10:42+00:00",
+    "last_handoff_at": null
+  },
+  "status": {
+    "product": "not_required",
+    "specification": "not_required",
+    "architecture": "not_required",
+    "artifact_review": "completed",
+    "threat_model": "completed",
+    "planning": "completed",
+    "implementation": "completed",
+    "testing": "completed",
+    "verification": "not_required",
+    "code_review": "completed",
+    "security_review": "completed",
+    "retrospective": "not_required",
+    "production_plan": "not_required",
+    "production_verification": "not_required"
+  },
+  "created_at": "2026-12-28T13:33:14+00:00",
+  "updated_at": "2026-12-28T15:10:42+00:00"
+}
