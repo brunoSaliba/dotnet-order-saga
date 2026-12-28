@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "checkpoint": "002-checkpoint",
+  "task_id": "FEAT-004",
+  "created_at": "2026-12-28T12:24:00+00:00",
+  "agent": "claude-code",
+  "phase": "implementation",
+  "current_unit": "Tarefa concluida; aguarda commit, PR e revisao humana",
+  "next_action": "Commit, push e PR quando o autor pedir",
+  "summary": "Teste de caos com resultados medidos e duas correcoes em ServiceDefaults",
+  "completed": [],
+  "in_progress": [],
+  "decisions": [],
+  "known_issues": [
+    "Falha intermitente do Loki na main sem causa encontrada"
+  ],
+  "verification": [
+    "126 testes, quatro execucoes do ChaosRunner e check_observability.py passaram"
+  ],
+  "workflow_snapshot": {
+    "gates": {
+      "definition": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      },
+      "plan": {
+        "status": "approved",
+        "approved_by": "Bruno Saliba",
+        "approved_at": "2026-12-28T11:15:23+00:00"
+      },
+      "security": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      },
+      "production": {
+        "status": "not_required",
+        "approved_by": null,
+        "approved_at": null
+      }
+    },
+    "status": {
+      "product": "not_required",
+      "specification": "not_required",
+      "architecture": "not_required",
+      "artifact_review": "completed",
+      "threat_model": "completed",
+      "planning": "completed",
+      "implementation": "completed",
+      "testing": "completed",
+      "verification": "not_required",
+      "code_review": "completed",
+      "security_review": "completed",
+      "retrospective": "not_required",
+      "production_plan": "not_required",
+      "production_verification": "not_required"
+    },
+    "repo_write_scope": [
+      "chaos/",
+      "tests/",
+      "docs/",
+      ".memory-bank/",
+      "README.md",
+      "SECURITY.md",
+      "docker-compose.yml",
+      "OrderSaga.slnx",
+      ".github/workflows/ci.yml",
+      "src/ServiceDefaults/"
+    ],
+    "external_actions_allowed": [
+      {
+        "plugin": "GitHub",
+        "action": "create_or_update_pr",
+        "effect": "EXTERNAL_WRITE",
+        "target": "brunoSaliba/dotnet-order-saga",
+        "purpose": "Abrir e atualizar o PR da tarefa"
+      },
+      {
+        "plugin": "GitHub",
+        "action": "rerun_failed_jobs",
+        "effect": "EXTERNAL_WRITE",
+        "target": "brunoSaliba/dotnet-order-saga",
+        "purpose": "Rodar de novo jobs que falharam no CI"
+      }
+    ],
+    "blocked": false,
+    "block_reason": null
+  },
+  "git": {
+    "git_available": true,
+    "branch": "feature/FEAT-004-chaos-test",
+    "head": "5c04fe62a22b11a77fc5902aa16afb7bb484943c",
+    "working_tree": "dirty",
+    "changed_files": [
+      ".github/workflows/ci.yml",
+      ".memory-bank/system/architecture.md",
+      ".tasks/FEAT-004-chaos-test/plan.md",
+      ".tasks/FEAT-004-chaos-test/review.md",
+      "OrderSaga.slnx",
+      "README.md",
+      "SECURITY.md",
+      "chaos/ChaosRunner/ChaosException.cs",
+      "chaos/ChaosRunner/ChaosRunner.csproj",
+      "chaos/ChaosRunner/ComposeEnvironment.cs",
+      "chaos/ChaosRunner/Load.cs",
+      "chaos/ChaosRunner/Program.cs",
+      "chaos/ChaosRunner/Scenario.cs",
+      "chaos/ChaosRunner/Snapshot.cs",
+      "chaos/ChaosRunner/Verification.cs",
+      "chaos/ChaosRunner/packages.lock.json",
+      "docker-compose.yml",
+      "docs/adr/0007-encerrar-com-consumidor-pausado.md",
+      "src/ServiceDefaults/DatabaseExtensions.cs",
+      "src/ServiceDefaults/ListenerWatchdog.cs",
+      "src/ServiceDefaults/MessagingExtensions.cs",
+      "src/ServiceDefaults/ServiceCommands.cs",
+      "tests/IntegrationTests/ConnectionBudgetTests.cs",
+      "tests/IntegrationTests/DoubleOutageTests.cs",
+      "tests/IntegrationTests/ServiceProcess.cs",
+      "tests/UnitTests/ChaosVerificationTests.cs",
+      "tests/UnitTests/ComposeEnvironmentTests.cs",
+      "tests/UnitTests/UnitTests.csproj",
+      "tests/UnitTests/packages.lock.json",
+      "tests/compose/check_observability.py"
+    ],
+    "untracked_files": [
+      ".tasks/FEAT-004-chaos-test/plan.md",
+      ".tasks/FEAT-004-chaos-test/review.md",
+      "chaos/ChaosRunner/ChaosException.cs",
+      "chaos/ChaosRunner/ChaosRunner.csproj",
+      "chaos/ChaosRunner/ComposeEnvironment.cs",
+      "chaos/ChaosRunner/Load.cs",
+      "chaos/ChaosRunner/Program.cs",
+      "chaos/ChaosRunner/Scenario.cs",
+      "chaos/ChaosRunner/Snapshot.cs",
+      "chaos/ChaosRunner/Verification.cs",
+      "chaos/ChaosRunner/packages.lock.json",
+      "docs/adr/0007-encerrar-com-consumidor-pausado.md",
+      "src/ServiceDefaults/ListenerWatchdog.cs",
+      "tests/IntegrationTests/ConnectionBudgetTests.cs",
+      "tests/IntegrationTests/DoubleOutageTests.cs",
+      "tests/UnitTests/ChaosVerificationTests.cs",
+      "tests/UnitTests/ComposeEnvironmentTests.cs"
+    ],
+    "working_tree_fingerprint": "e733fd0472181ded8902300621a1823dff566dd21518d86560b9eb65bc764a1d"
+  }
+}
