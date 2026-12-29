@@ -290,7 +290,8 @@ O modelo de segurança está em [SECURITY.md](SECURITY.md).
 - Se o Orders cair de repente, os pedidos que ele não terminou de enviar esperam pouco mais de um minuto até outra instância assumir.
 - Se o broker ficar fora do ar por mais tempo que o prazo, os pedidos em andamento são cancelados.
 - Se um consumidor estiver pausado, por falha do banco ou excesso de mensagens, e o RabbitMQ cair enquanto isso, o serviço se reinicia quando o RabbitMQ volta, por causa de um defeito do Wolverine (ADR 7).
-- `DoubleOutageTests`, que derruba o banco do Payments e o RabbitMQ ao mesmo tempo, falhou uma vez no CI: 19 de 150 cobranças não terminaram em 3 minutos. A causa ainda não foi investigada. A proteção do ADR 7 pode não cobrir todos os casos.
+- `DoubleOutageTests`, que derruba o banco do Payments e o RabbitMQ ao mesmo tempo, falhou uma vez no CI: 19 de 150 cobranças não terminaram em 3 minutos. Um defeito com o mesmo sintoma foi encontrado e corrigido: um serviço que reiniciava podia prender mensagens agendadas para sempre. O log do CI não permite provar que a causa foi essa.
+- Se o banco falhar bem quando uma mensagem agendada vence com o consumidor pausado, ela talvez fique parada até o serviço reiniciar. O log de um teste sugere isso, mas ainda não foi confirmado.
 - Depois de uma queda do Payments maior que o prazo, os pedidos vencidos são cobrados e estornados em seguida, porque a cobrança está na frente do cancelamento na fila. Nada fica retido, mas o cliente veria os dois lançamentos.
 - Enquanto o gateway ou o estoque não responderem, um pedido em cancelamento fica em `Cancelling`. O painel muda de cor depois de 1 minuto, mas não envia alerta.
 - O reprocessamento escolhe as mensagens pelo tipo do erro, e não uma a uma.

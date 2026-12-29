@@ -42,6 +42,7 @@
 ## Quedas
 
 - `ListenerWatchdog` encerra o serviço quando o RabbitMQ volta com um consumidor pausado, por um defeito do Wolverine 7.4.3 (ADR 7). Ao atualizar o Wolverine, tirar a proteção e rodar `DoubleOutageTests` diz se ela ainda é necessária.
+- `ScheduledMessagesStarter` começa a busca das mensagens agendadas depois que os consumidores existem. O Wolverine 7.4.3 começa antes e pode prendê-las na caixa de saída. Ao atualizar o Wolverine, tirar a classe e o registro dela e rodar `RestartTests` diz se ela ainda é necessária.
 - `DatabaseExtensions.MaxConnectionsPerPool` limita as conexões. Cada serviço com Wolverine tem dois pools e uma conexão de liderança. `ConnectionBudgetTests` faz a conta para uma cópia de cada serviço no Compose e duas no cluster, por causa das atualizações. Com réplicas, é preciso refazê-la.
 - `chaos/ChaosRunner` derruba o Payments e o RabbitMQ, no Compose ou no cluster (`--kubernetes`), e confere cada pedido nos quatro bancos. `Verification` é uma função pura, com um teste para cada defeito que ela aponta. `IEnvironment` separa o roteiro do lugar onde o sistema roda. Só no cluster, ele também atualiza os três serviços, antes das quedas.
 - `ORDERS_DEADLINE` e `TELEMETRY_LOGS` são variáveis do Compose para o teste de caos e para o CI.

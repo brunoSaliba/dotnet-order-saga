@@ -31,6 +31,7 @@ public static class MessagingExtensions
         builder.AddServiceDatabase<TContext>();
         builder.Services.AddHostedService<DeadLetterMetrics<TContext>>();
         builder.Services.AddHostedService<ListenerWatchdog>();
+        builder.Services.AddHostedService<ScheduledMessagesStarter>();
 
         var connectionString = builder.Configuration.GetDatabaseConnectionString();
         var broker = builder.Configuration.GetRequiredSection("Messaging");
@@ -50,6 +51,7 @@ public static class MessagingExtensions
             // Se o serviço grava a mensagem mas não chega a enviá-la, ela é reenviada depois deste prazo (padrão: 1 hora).
             // Pode sair repetida, o que os consumidores aceitam.
             options.Durability.OutboxStaleTime = TimeSpan.FromMinutes(5);
+            ScheduledMessagesStarter.DisableBuiltInPolling(options.Durability);
             options.Durability.DeadLetterQueueExpirationEnabled = true;
             options.Durability.DeadLetterQueueExpiration = TimeSpan.FromDays(broker.GetValue("DeadLetterRetentionDays", 30));
 
