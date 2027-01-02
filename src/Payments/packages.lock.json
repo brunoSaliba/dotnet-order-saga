@@ -21,9 +21,9 @@
       },
       "Polly.Core": {
         "type": "Direct",
-        "requested": "[8.6.5, )",
-        "resolved": "8.6.5",
-        "contentHash": "t+sUVrIwvo7UmsgHGgOG9F0GDZSRIm47u2ylH17Gvcv1q5hNEwgD5GoBlFyc0kh/pebmPyrAgvGsR/65ZBaXlg=="
+        "requested": "[8.9.1, )",
+        "resolved": "8.9.1",
+        "contentHash": "L0vfggkkI2nDAW9lCFYSqX9g/+3TkVXhAq+sh6owBq656X9XW0kE2NG+dPYGNQGeK66HS1rKHRPWMm1bMv91kw=="
       },
       "Cronos": {
         "type": "Transitive",
@@ -481,6 +481,7 @@
           "OpenTelemetry.Instrumentation.Http": "[1.22.0, )",
           "OpenTelemetry.Instrumentation.Runtime": "[1.22.0, )",
           "OrderSaga.Contracts": "[1.0.0, )",
+          "Polly.Core": "[8.9.1, )",
           "WolverineFx": "[7.4.3, )",
           "WolverineFx.EntityFrameworkCore": "[7.4.3, )",
           "WolverineFx.Postgresql": "[7.4.3, )",
